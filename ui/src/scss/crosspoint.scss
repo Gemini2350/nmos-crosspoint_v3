@@ -2127,25 +2127,32 @@ html[data-theme="light"] .crosspoint {
     align-items: center;
     justify-content: start;
     font-size: 11.5px;
+    // The input's cell fills its row (a sticky cell must start where the
+    // row starts); the name sits at its foot.
     .cmw-in {
-        writing-mode: vertical-rl;
-        transform: rotate(180deg);
-        font-weight: 700;
-        font-size: 12px;
-        color: var(--c);
-        border-left: 2px solid var(--c);
-        padding-left: 2px;
-        white-space: nowrap;
-        align-self: end;
-        justify-self: center;
-        max-height: 130px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        &.cmw-in-local { font-weight: 600; opacity: 0.85; }
+        align-self: stretch;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        align-items: center;
+        > span {
+            writing-mode: vertical-rl;
+            transform: rotate(180deg);
+            font-weight: 700;
+            font-size: 12px;
+            color: var(--c);
+            border-left: 2px solid var(--c);
+            padding-left: 2px;
+            white-space: nowrap;
+            max-height: 130px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        &.cmw-in-local > span { font-weight: 600; opacity: 0.85; }
     }
     .cmw-num { text-align: center; opacity: 0.5; font-variant-numeric: tabular-nums; font-size: 10.5px; }
     .cmw-out {
-        align-self: start;
+        align-self: stretch;
         font-weight: 600;
         font-size: 12.5px;
         white-space: nowrap;
@@ -2155,7 +2162,16 @@ html[data-theme="light"] .crosspoint {
         padding: 1px 8px 0 0;
         small { display: block; font-weight: 400; font-size: 10.5px; opacity: 0.55; }
     }
-    .cmw-ch { opacity: 0.55; text-align: right; padding-right: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .cmw-ch {
+        color: theme('colors.base-content / 55%');
+        align-self: stretch;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        padding-right: 6px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+    }
     .cmw-sep { grid-column: 1 / -1; height: 1px; background-color: theme('colors.base-content / 10%'); margin: 2px 0; }
     // What the inputs and outputs are (channelMap.ts KIND_GROUPS): a band
     // over each run of inputs, a heading over each run of outputs; the
@@ -2169,12 +2185,14 @@ html[data-theme="light"] .crosspoint {
         text-transform: uppercase;
         color: theme('colors.neutral-500');
         white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
         &.cmw-band-net { color: theme('colors.sky.400'); }
     }
     .cmw-band {
         align-self: end;
+        // clip, not hidden: the words inside stick to the left while the
+        // band is in view, and hidden would make the band their scroll box.
+        overflow: clip;
+        > span { position: sticky; left: var(--lead, 0px); }
         position: relative;
         padding: 0 4px 7px;
         margin-bottom: 2px;
@@ -2192,9 +2210,41 @@ html[data-theme="light"] .crosspoint {
     }
     .cmw-oband { grid-column: 1 / -1; padding: 10px 0 1px; }
     .cmw-gap { margin-left: 10px; }
+
+    // Scrolling: the input headers (band, name, number) stay at the top of
+    // the scroll box, the output names and channel numbers at its left, the
+    // corner at both, each exactly where it is unscrolled (sticky counts
+    // from inside the box's padding). Offsets past the first row / column
+    // come from stickyGrid (--t1, --t2, --l1). A strip in the page colour
+    // behind the header rows and the colour of the label cells hide the
+    // crosspoints that scroll underneath; their shadows cover the 3 px gaps
+    // beside them and the box's padding (8px 10px in the Channel Map
+    // window; a dialog's grid has none and the box clips the shadows).
+    width: max-content;
+    --cmw-bg: #{theme('colors.base-100')};
+    .cmw-headbg {
+        position: sticky; top: 0; z-index: 1;
+        align-self: stretch;
+        margin-bottom: -3px;
+        background-color: var(--cmw-bg);
+        box-shadow: 0 -8px 0 var(--cmw-bg);
+    }
+    .cmw-band { position: sticky; top: 0; z-index: 2; }
+    .cmw-in, .cmw-num { position: sticky; z-index: 2; }
+    .cmw-out, .cmw-ch { position: sticky; left: 0; z-index: 3; background-color: var(--cmw-bg); }
+    .cmw-out { box-shadow: -10px 0 0 var(--cmw-bg), 3px 0 0 var(--cmw-bg); }
+    .cmw-ch { box-shadow: -3px 0 0 var(--cmw-bg), 3px 0 0 var(--cmw-bg); }
+    .cmw-corner {
+        position: sticky; top: 0; left: 0; z-index: 4;
+        background-color: var(--cmw-bg);
+        box-shadow: 3px 0 0 var(--cmw-bg), 0 3px 0 var(--cmw-bg), 3px 3px 0 var(--cmw-bg),
+                    -10px 0 0 var(--cmw-bg), 0 -8px 0 var(--cmw-bg), -10px -8px 0 var(--cmw-bg);
+    }
+    // A heading over outputs keeps its words in view when scrolled sideways.
+    .cmw-oband > span { display: inline-block; position: sticky; left: 0; }
     // Axis legend in the corner, as in the Crosspoint matrix: the sources
     // (inputs) run along the top, the destinations (outputs) down the side.
-    .cmw-corner { position: relative; align-self: stretch; min-height: 60px; }
+    .cmw-corner { align-self: stretch; min-height: 60px; }   // sticky (above) holds the axis labels
     .cmw-corner-narrow { min-width: 92px; }
     .cmw-axis {
         position: absolute;

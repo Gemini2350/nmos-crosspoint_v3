@@ -12,7 +12,7 @@
   import Bcp008Panel from "./Bcp008Panel.svelte";
   import { monitorStateName, monitorClassVal } from "./bcp008";
   import { copyText, downloadText, fileSafe } from "./clipboard";
-  import { cmColor, wantsOf, routable, cellClass, stagedCount, channelRowLabel, cmColumns, inputBands, startsRun } from "./channelMap";
+  import { cmColor, wantsOf, routable, cellClass, stagedCount, channelRowLabel, cmColumns, inputBands, startsRun, stickyGrid, inputStarts } from "./channelMap";
   import type { Want } from "./channelMap";
 
   export let state:any = null;          // the "crosspoint" sync object
@@ -207,6 +207,7 @@
   // The colour follows the input's place among ALL inputs of the device, as
   // on the Details page; an input without channels has no column.
   $: inputs = ((cm?.inputs || []) as any[]).map((inp, k) => ({ ...inp, k })).filter((inp) => (inp.channels || []).length > 0);
+  $: starts = inputStarts(inputs, 1);
   $: staged = stagedCount(wanted, activeMap);
   function pick(row:number, inputId:string, ch:number){
     if(!routable(cmOut, inputId) || cmBusy) return;
@@ -316,19 +317,20 @@
         <div class="sd-cm-scroll">
           <!-- The same grid as the Channel Map window: inputs labelled
                vertically, most are one or two channels wide. -->
-          <div class="cmw-grid" style={"grid-template-columns: " + cmColumns("auto", inputs)}>
+          <div class="cmw-grid" use:stickyGrid={1} style={"grid-template-columns: " + cmColumns("auto", inputs)}>
             <span class="cmw-corner cmw-corner-narrow" style="grid-column: 1; grid-row: 1 / span 3"><span class="cmw-axis cmw-axis-in">Inputs <b>→</b></span><span class="cmw-axis cmw-axis-out">Outputs <b>→</b></span></span>
+            <span class="cmw-headbg" style="grid-column: 1 / -1; grid-row: 1 / span 3"></span>
             {#each inputBands(inputs, 1) as b}
               <span class="cmw-band" class:cmw-band-net={b.net} class:cmw-gap={b.gap} style={"grid-row: 1; grid-column: " + b.col + " / span " + b.span}
-                    use:OverlayMenuService.tooltip data-tooltip={b.tip}>{b.label}</span>
+                    use:OverlayMenuService.tooltip data-tooltip={b.tip}><span>{b.label}</span></span>
             {/each}
             {#each inputs as inp, ii}
-              <span class="cmw-in" class:cmw-in-local={inp.kind === "local"} class:cmw-gap={startsRun(inputs, ii)} style={"grid-row: 2; grid-column: span " + inp.channels.length + "; --c:" + cmColor(inp.k)}
-                    use:OverlayMenuService.tooltip data-tooltip={inp.name + (inp.deviceName ? "\nOn the device: " + inp.deviceName : "") + "\n" + inp.channels.length + " ch" + (inp.blockSize > 1 ? ", routes in blocks of " + inp.blockSize : "") + (inp.reordering ? "" : ", keeps channel order") + (routable(cmOut, inp.id) ? "" : "\nNot routable to this sender")}>{inp.name}</span>
+              <span class="cmw-in" class:cmw-in-local={inp.kind === "local"} class:cmw-gap={startsRun(inputs, ii)} style={"grid-row: 2; top: var(--t1); grid-column: " + starts[ii] + " / span " + inp.channels.length + "; --c:" + cmColor(inp.k)}
+                    use:OverlayMenuService.tooltip data-tooltip={inp.name + (inp.deviceName ? "\nOn the device: " + inp.deviceName : "") + "\n" + inp.channels.length + " ch" + (inp.blockSize > 1 ? ", routes in blocks of " + inp.blockSize : "") + (inp.reordering ? "" : ", keeps channel order") + (routable(cmOut, inp.id) ? "" : "\nNot routable to this sender")}><span>{inp.name}</span></span>
             {/each}
             {#each inputs as inp, ii}
               {#each inp.channels as label, c}
-                <span class="cmw-num" class:cmw-gap={c === 0 && startsRun(inputs, ii)} style="grid-row: 3" use:OverlayMenuService.tooltip data-tooltip={label || ""}>{c + 1}</span>
+                <span class="cmw-num" class:cmw-gap={c === 0 && startsRun(inputs, ii)} style={"grid-row: 3; top: var(--t2); grid-column: " + (starts[ii] + c)} use:OverlayMenuService.tooltip data-tooltip={label || ""}>{c + 1}</span>
               {/each}
             {/each}
             {#each cmOut.channels as och, row}

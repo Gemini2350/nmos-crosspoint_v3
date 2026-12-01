@@ -104,8 +104,38 @@ export function inputBands(inputs: any[], lead: number): Array<{ label: string, 
   return out.filter((b) => b.span > 0);
 }
 
+/** First grid column (1-based) of each input, after `lead` columns. The
+ *  header cells are placed there: the strip behind the header rows takes
+ *  those cells, so auto-placement would push them out of the grid. */
+export function inputStarts(inputs: any[], lead: number): number[] {
+  let col = lead + 1;
+  return inputs.map((inp) => { const s = col; col += inp.channels.length; return s; });
+}
+
 /** The heading over an output that starts a run, or null. */
 export function outputHeading(outputs: any[], i: number): { label: string, tip: string, net: boolean } | null {
   if (i !== 0 && !startsRun(outputs, i)) return null;
   return groupOf(outputs[i].kind, "out");
+}
+
+/** Svelte action on an IS-08 grid: its header rows stick to the top of the
+ *  scroll box and its label columns to the left. A sticky row or column
+ *  sits where the ones before it end, so the grid gets their sizes as
+ *  --t1 (after header row 1), --t2 (after row 2), --l1 (after column 1)
+ *  and --lead (after the `lead` label columns), read from the laid-out
+ *  tracks and kept current on every resize. */
+export function stickyGrid(node: HTMLElement, lead: number = 2) {
+  const px = (v: string) => v.split(" ").map((x) => parseFloat(x) || 0);
+  const set = () => {
+    const cs = getComputedStyle(node);
+    const rows = px(cs.gridTemplateRows), cols = px(cs.gridTemplateColumns);
+    const rg = parseFloat(cs.rowGap) || 0, cg = parseFloat(cs.columnGap) || 0;
+    node.style.setProperty("--t1", ((rows[0] || 0) + rg) + "px");
+    node.style.setProperty("--t2", ((rows[0] || 0) + (rows[1] || 0) + 2 * rg) + "px");
+    node.style.setProperty("--l1", ((cols[0] || 0) + cg) + "px");
+    node.style.setProperty("--lead", (cols.slice(0, lead).reduce((a, b) => a + b, 0) + lead * cg) + "px");
+  };
+  const ro = new ResizeObserver(set);
+  ro.observe(node);
+  return { destroy() { ro.disconnect(); } };
 }

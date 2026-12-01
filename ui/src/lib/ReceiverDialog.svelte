@@ -10,7 +10,7 @@
   import Bcp008Panel from "./Bcp008Panel.svelte";
   import { monitorStateName, monitorClassVal } from "./bcp008";
   import { copyText, downloadText, fileSafe } from "./clipboard";
-  import { cmColor, wantsOf, routable, cellClassFromInput, stagedCount, channelRowLabel, outputHeading } from "./channelMap";
+  import { cmColor, wantsOf, routable, cellClassFromInput, stagedCount, channelRowLabel, outputHeading, stickyGrid, inputStarts } from "./channelMap";
   import type { Want } from "./channelMap";
 
   export let state:any = null;          // the "crosspoint" sync object
@@ -47,6 +47,7 @@
   $: hasSdp = !!flow && !!flow.active && !!senderId && (family === "rtp" || family === "");
   $: cm = dev?.channelMap || null;
   $: myInputs = (cm && nmosId) ? ((cm.inputs || []) as any[]).map((inp, k) => ({ ...inp, k })).filter((inp) => inp.receiverId === nmosId && (inp.channels || []).length > 0) : [];
+  $: myStarts = inputStarts(myInputs, 2);
   $: tabs = [hasBcp ? "BCP-008" : "", "Stream", hasSdp ? "SDP" : "", myInputs.length > 0 ? "IS-08" : ""].filter((t) => !!t);
   $: if(isOpen && tabs.length > 0 && !tabs.includes(tab)){ tab = tabs[0]; }
   $: formatRow = (flow?.card?.rows || []).find((r:any) => r.k === "Format");
@@ -230,21 +231,22 @@
           <!-- Signal flow as in the Crosspoint and the Channel Map window:
                this receiver's channels (the source) across the top, every
                output of the device (the destinations) down the left. -->
-          <div class="cmw-grid" style={"grid-template-columns: auto auto " + myInputs.map((inp) => "repeat(" + inp.channels.length + ", 22px)").join(" ")}>
+          <div class="cmw-grid" use:stickyGrid={2} style={"grid-template-columns: auto auto " + myInputs.map((inp) => "repeat(" + inp.channels.length + ", 22px)").join(" ")}>
             <span class="cmw-corner" style="grid-column: 1 / span 2; grid-row: 1 / span 2"><span class="cmw-axis cmw-axis-in">Inputs <b>→</b></span><span class="cmw-axis cmw-axis-out">Outputs <b>→</b></span></span>
-            {#each myInputs as inp}
-              <span class="cmw-in" style={"grid-column: span " + inp.channels.length + "; --c:" + cmColor(inp.k)}
-                    use:OverlayMenuService.tooltip data-tooltip={inp.name + (inp.deviceName ? "\nOn the device: " + inp.deviceName : "") + "\n" + inp.channels.length + " ch" + (inp.blockSize > 1 ? ", routes in blocks of " + inp.blockSize : "") + (inp.reordering ? "" : ", keeps channel order")}>{inp.name}</span>
+            <span class="cmw-headbg" style="grid-column: 1 / -1; grid-row: 1 / span 2"></span>
+            {#each myInputs as inp, ii}
+              <span class="cmw-in" style={"grid-row: 1; top: 0; grid-column: " + myStarts[ii] + " / span " + inp.channels.length + "; --c:" + cmColor(inp.k)}
+                    use:OverlayMenuService.tooltip data-tooltip={inp.name + (inp.deviceName ? "\nOn the device: " + inp.deviceName : "") + "\n" + inp.channels.length + " ch" + (inp.blockSize > 1 ? ", routes in blocks of " + inp.blockSize : "") + (inp.reordering ? "" : ", keeps channel order")}><span>{inp.name}</span></span>
             {/each}
-            {#each myInputs as inp}
+            {#each myInputs as inp, ii}
               {#each inp.channels as label, c}
-                <span class="cmw-num" use:OverlayMenuService.tooltip data-tooltip={label || ""}>{c + 1}</span>
+                <span class="cmw-num" style={"grid-row: 2; top: var(--t1); grid-column: " + (myStarts[ii] + c)} use:OverlayMenuService.tooltip data-tooltip={label || ""}>{c + 1}</span>
               {/each}
             {/each}
             {#each outputs as o, oi (o.id)}
               {@const head = outputHeading(outputs, oi)}
               {#if head}
-                <span class="cmw-oband" class:cmw-band-net={head.net} use:OverlayMenuService.tooltip data-tooltip={head.tip}>{head.label}</span>
+                <span class="cmw-oband" class:cmw-band-net={head.net}><span use:OverlayMenuService.tooltip data-tooltip={head.tip}>{head.label}</span></span>
               {/if}
               <span class="cmw-sep"></span>
               {#each o.channels as och, n}
@@ -252,7 +254,7 @@
                   <span class="cmw-out" style={"grid-row: span " + o.channels.length}
                         use:OverlayMenuService.tooltip data-tooltip={o.name + (o.deviceName ? "\nOn the device: " + o.deviceName : "") + (o.mayMute ? "" : "\nNo silent channels")}>{o.name}<small>{outputKind(o)}</small></span>
                 {/if}
-                <span class="cmw-ch" use:OverlayMenuService.tooltip data-tooltip={och.label || ""}>{channelRowLabel(och.label, n)}</span>
+                <span class="cmw-ch" style="left: var(--l1)" use:OverlayMenuService.tooltip data-tooltip={och.label || ""}>{channelRowLabel(och.label, n)}</span>
                 {#each myInputs as inp}
                   {#each inp.channels as label, c}
                     <button class={cellClassFromInput(o, wanted[o.id]?.[n], active[o.id]?.[n], inp.id, c + 1)} style={"--c:" + cmColor(inp.k)}
