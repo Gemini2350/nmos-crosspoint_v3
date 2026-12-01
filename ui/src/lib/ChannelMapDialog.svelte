@@ -1,0 +1,170 @@
+<script lang="ts">
+  // The whole IS-08 Channel Map of a device, as a window (Details page,
+  // "Channel Map"): every output -- senders and local outputs -- against
+  // every input. Clicks are staged; Take sends all staged outputs in ONE
+  // activation (channelMapTake), checked by the backend against the
+  // device's capabilities first. Order, names and caps come from the
+  // backend (is08.ts); the window follows the crosspoint state while open.
+  import ServerConnector from "./ServerConnector/ServerConnectorService";
+  import OverlayMenuService from "./OverlayMenu/OverlayMenuService";
+  import { cmColor, wantsOf, routable, cellClass, stagedCount, channelRowLabel } from "./channelMap";
+  import type { Want } from "./channelMap";
+
+  export let state:any = null;     // the "crosspoint" sync object
+
+  let dialog:HTMLDialogElement;
+  let isOpen = false;
+  let devId = "";
+  let dev:any = null;
+  let wanted:{ [outputId:string]: Want[] } = {};
+  let activeKey = "";
+  let touched = false;
+  let busy = false;
+  let error = "";
+
+  $: hit = (isOpen && devId) ? ((state?.devices || []).find((d:any) => d && d.id === devId) || null) : null;
+  $: if(hit){ dev = hit; }
+  $: cm = dev?.channelMap || null;
+  $: outputs = (cm?.outputs || []) as any[];
+  // The colour follows the input's place in the device's list, as everywhere.
+  $: inputs = ((cm?.inputs || []) as any[]).map((inp, k) => ({ ...inp, k })).filter((inp) => (inp.channels || []).length > 0);
+  $: active = Object.fromEntries(outputs.map((o) => [o.id, wantsOf(o)])) as { [id:string]: Want[] };
+  function syncWanted(a:{ [id:string]: Want[] }){
+    const k = JSON.stringify(a);
+    if(k === activeKey) return;
+    activeKey = k;
+    if(!touched) wanted = JSON.parse(k);
+  }
+  $: syncWanted(active);
+  $: staged = outputs.reduce((n, o) => n + stagedCount(wanted[o.id] || [], active[o.id] || []), 0);
+  $: summary = describe(outputs, inputs);
+
+  export function open(id:string){
+    devId = id;
+    dev = (state?.devices || []).find((d:any) => d && d.id === id) || null;
+    activeKey = ""; touched = false; busy = false; error = "";
+    isOpen = true;
+    dialog.showModal();
+  }
+  function onClose(){ isOpen = false; devId = ""; }
+
+  function count(list:any[], kinds:{ [k:string]: [string, string] }){
+    const parts:string[] = [];
+    for(const k of Object.keys(kinds)){
+      const n = list.filter((x) => x.kind === k).length;
+      if(n > 0) parts.push(n + " " + (n === 1 ? kinds[k][0] : kinds[k][1]));
+    }
+    return parts.join(", ");
+  }
+  function describe(outs:any[], ins:any[]){
+    const o = count(outs, { sender: ["sender", "senders"], source: ["source", "sources"], local: ["local output", "local outputs"] });
+    const i = count(ins, { receiver: ["receiver", "receivers"], source: ["source", "sources"], local: ["local input", "local inputs"] });
+    return "IS-08 · " + outs.length + (outs.length === 1 ? " output" : " outputs") + (o ? " (" + o + ")" : "") +
+      " · " + ins.length + (ins.length === 1 ? " input" : " inputs") + (i ? " (" + i + ")" : "");
+  }
+  function kindText(o:any){
+    const n = o.channels.length + " ch";
+    return o.kind === "sender" ? "Sender · " + n : o.kind === "source" ? "Source · " + n : "Local output · " + n;
+  }
+  function inputTip(inp:any){
+    return inp.name + (inp.deviceName ? "\nOn the device: " + inp.deviceName : "") + "\n" + inp.channels.length + " ch" +
+      (inp.kind === "local" ? ", local input" : "") + (inp.blockSize > 1 ? ", routes in blocks of " + inp.blockSize : "") +
+      (inp.reordering ? "" : ", keeps channel order");
+  }
+
+  function pick(out:any, row:number, inputId:string, ch:number){
+    if(!routable(out, inputId) || busy) return;
+    const list = (wanted[out.id] || []).slice();
+    const w = list[row];
+    list[row] = (w && w.input === inputId && w.channel === ch) ? { input: null, channel: null } : { input: inputId, channel: ch };
+    wanted = { ...wanted, [out.id]: list };
+    touched = true;
+    error = "";
+  }
+  function reset(){ touched = false; activeKey = ""; error = ""; syncWanted(active); }
+  function reread(){
+    ServerConnector.post("channelMapRead", { id: devId }).catch((e:any)=>{ error = e?.message || "Re-read failed."; });
+  }
+  function take(){
+    if(staged === 0) return;
+    const changes:{ [id:string]: Want[] } = {};
+    for(const o of outputs){
+      if(stagedCount(wanted[o.id] || [], active[o.id] || []) > 0) changes[o.id] = wanted[o.id];
+    }
+    busy = true; error = "";
+    ServerConnector.post("channelMapTake", { id: devId, outputs: changes }).then(()=>{
+      // The device's map comes back through the state (read again after
+      // the activation) and replaces what was staged.
+      touched = false; activeKey = "";
+    }).catch((e:any)=>{
+      error = e?.message || "The device did not take the Channel Map.";
+    }).finally(()=>{ busy = false; });
+  }
+  function time(ms:number){ return ms ? new Date(ms).toLocaleTimeString() : ""; }
+</script>
+
+<dialog bind:this={dialog} class="modal" on:close={onClose}>
+  <div class="modal-box cmw-box">
+    <form method="dialog">
+      <button class="btn btn-sm btn-circle btn-ghost absolute right-2 top-2">✕</button>
+    </form>
+    {#if dev && cm}
+      <div class="cmw-head">
+        <h3>Channel Map · {dev.displayLabelShort || dev.displayLabel || dev.alias || dev.name}</h3>
+        {#if cm.readAt}<span class="cmw-time">read {time(cm.readAt)}</span>{/if}
+      </div>
+      <div class="cmw-sub">{summary}</div>
+      {#if cm.error}<div class="sd-error cmw-msg">{cm.error}{outputs.length > 0 ? " — showing the last map read." : ""}</div>{/if}
+      {#if (cm.sharedWith || []).length > 0}<div class="sd-note cmw-msg">The same Channel Mapping API also serves {cm.sharedWith.join(", ")}.</div>{/if}
+
+      {#if outputs.length > 0 && inputs.length > 0}
+        <div class="cmw-scroll">
+          <div class="cmw-grid" style={"grid-template-columns: auto auto " + inputs.map((inp) => "repeat(" + inp.channels.length + ", 22px)").join(" ")}>
+            <span></span><span></span>
+            {#each inputs as inp}
+              <span class="cmw-in" class:cmw-in-local={inp.kind === "local"} style={"grid-column: span " + inp.channels.length + "; --c:" + cmColor(inp.k)}
+                    use:OverlayMenuService.tooltip data-tooltip={inputTip(inp)}>{inp.name}</span>
+            {/each}
+            <span></span><span></span>
+            {#each inputs as inp}
+              {#each inp.channels as label, c}
+                <span class="cmw-num" use:OverlayMenuService.tooltip data-tooltip={label || ""}>{c + 1}</span>
+              {/each}
+            {/each}
+            {#each outputs as o (o.id)}
+              <span class="cmw-sep"></span>
+              {#each o.channels as och, row}
+                {#if row === 0}
+                  <span class="cmw-out" style={"grid-row: span " + o.channels.length}
+                        use:OverlayMenuService.tooltip data-tooltip={o.name + (o.deviceName ? "\nOn the device: " + o.deviceName : "") + (o.mayMute ? "" : "\nNo silent channels")}>{o.name}<small>{kindText(o)}</small></span>
+                {/if}
+                <span class="cmw-ch" use:OverlayMenuService.tooltip data-tooltip={och.label || ""}>{channelRowLabel(och.label, row)}</span>
+                {#each inputs as inp}
+                  {#each inp.channels as label, c}
+                    <button class={cellClass(o, wanted[o.id]?.[row], active[o.id]?.[row], inp.id, c + 1)} style={"--c:" + cmColor(inp.k)}
+                            disabled={!routable(o, inp.id)} aria-label={o.name + " channel " + (row + 1) + " from " + inp.name + " " + (c + 1)}
+                            on:click={()=>pick(o, row, inp.id, c + 1)}></button>
+                  {/each}
+                {/each}
+              {/each}
+            {/each}
+          </div>
+        </div>
+        <div class="sd-cm-foot">
+          {#if staged > 0}<span class="sd-cm-staged">{staged} {staged === 1 ? "change" : "changes"} staged</span>{:else}<span class="sd-cm-staged sd-cm-none">No changes</span>{/if}
+          <button class="btn btn-sm" on:click={reread} use:OverlayMenuService.tooltip data-tooltip="Read the device's Channel Map again (IS-08 sends no notifications)">Re-read</button>
+          <button class="btn btn-sm" on:click={reset} disabled={staged === 0}>Reset</button>
+          <button class="btn btn-sm sd-take" on:click={take} disabled={staged === 0 || busy}>{busy ? "Taking…" : "Take"}</button>
+        </div>
+        {#if error}<div class="sd-error">{error}</div>{/if}
+        <div class="sd-note">Rows: the outputs (senders first, then local outputs); columns: the inputs. One crosspoint per output channel; click it again to unroute. Hatched: the device does not route that input to that output. Take writes all staged changes in one IS-08 activation.</div>
+      {:else}
+        {#if !cm.error}<div class="sd-note">The device lists no {outputs.length === 0 ? "outputs" : "inputs"}.</div>{/if}
+        <div class="sd-cm-foot"><span class="sd-cm-staged sd-cm-none"></span><button class="btn btn-sm" on:click={reread}>Re-read</button></div>
+      {/if}
+    {:else if dev}
+      <h3 class="font-bold text-lg">Channel Map</h3>
+      <div class="sd-note">This device has no Channel Map (any more).</div>
+    {/if}
+  </div>
+</dialog>

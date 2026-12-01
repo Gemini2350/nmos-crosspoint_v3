@@ -1433,11 +1433,13 @@ server.addRoute("POST", "channelMapRead","global", (client: WebsocketClient, que
     });
 });
 
-// IS-08 step 3: switch one output of a device's Channel Map.
+// IS-08 step 3: switch outputs of a device's Channel Map, in one activation.
+// `outputs` maps output id → its channels; `output` + `channels` is one.
 server.addRoute("POST", "channelMapTake","global", (client: WebsocketClient, query:string[], postData: any) => {
     return new Promise((resolve, reject) => {
         crosspoint
-            .takeChannelMap("" + (postData?.id || ""), "" + (postData?.output || ""), postData?.channels)
+            .takeChannelMap("" + (postData?.id || ""), (postData?.outputs && typeof postData.outputs === "object")
+                ? postData.outputs : { ["" + (postData?.output || "")]: postData?.channels })
             .then((m) => resolve(m))
             .catch((e:any) => reject({ message: e?.message || "IS-08 switch failed" }));
     });

@@ -12,7 +12,7 @@ import { Is07Monitor } from "./is07Monitor";
 import { flowCapAttrs, capSignature, acceptedSignatures, capsSummary } from "./receiverCaps";
 import { clashingOwners } from "./senderAlias";
 import { senderCard, SenderCard } from "./senderCard";
-import { buildChannelMapView, outputSegments, receiverTargets, checkOutputMap, mapAction, WantedChannel, ChannelMapLookup, ChannelMapInput, ChannelMapOutput, ChannelMapSegment, ChannelMapTarget } from "./is08";
+import { buildChannelMapView, sortChannelMapView, outputSegments, receiverTargets, checkOutputMap, mapAction, WantedChannel, ChannelMapLookup, ChannelMapInput, ChannelMapOutput, ChannelMapSegment, ChannelMapTarget } from "./is08";
 
 import { setTimeout as sleep } from 'node:timers/promises'
 
@@ -406,28 +406,37 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
         return { message: 200 };
     }
 
-    /** IS-08 step 3: switch one output of a device's Channel Map. `wanted`
-     *  is the whole output, one {input, channel} per channel (1-based,
-     *  both null = silent). Checked against the device's capabilities first
-     *  (is08.checkOutputMap); only the channels that change are sent, as one
-     *  immediate activation. The map is read again afterwards either way. */
-    async takeChannelMap(id:string, outputId:string, wanted:any): Promise<any> {
+    /** IS-08 step 3: switch outputs of a device's Channel Map. `changes`
+     *  maps an output id to the whole output, one {input, channel} per
+     *  channel (1-based, both null = silent). Each output is checked against
+     *  the device's capabilities first (is08.checkOutputMap); only the
+     *  channels that change are sent, all outputs in ONE immediate
+     *  activation. The map is read again afterwards either way. */
+    async takeChannelMap(id:string, changes:{ [outputId:string]: any }): Promise<any> {
         const conn = NmosRegistryConnector.instance;
         if(!conn) throw new Error("NMOS connection not running.");
         if(!id.startsWith("nmos_")) throw new Error("Not an NMOS device: " + id);
         const cm:any = (this.crosspointState?.devices || []).find((d:any) => d && d.id === id)?.channelMap;
         if(!cm || !Array.isArray(cm.outputs)) throw new Error("This device has no Channel Map.");
-        const list:WantedChannel[] = Array.isArray(wanted) ? wanted.map((w:any) => ({
-            input: typeof w?.input === "string" ? w.input : null,
-            channel: Number.isInteger(w?.channel) ? w.channel : null,
-        })) : [];
         const view = { inputs: cm.inputs || [], outputs: cm.outputs };
-        const errors = checkOutputMap(view, outputId, list);
+        const errors:string[] = [];
+        const action:any = {};
+        let changed = 0;
+        for(const outputId of Object.keys(changes || {})){
+            const wanted = changes[outputId];
+            const list:WantedChannel[] = Array.isArray(wanted) ? wanted.map((w:any) => ({
+                input: typeof w?.input === "string" ? w.input : null,
+                channel: Number.isInteger(w?.channel) ? w.channel : null,
+            })) : [];
+            const e = checkOutputMap(view, outputId, list);
+            if(e.length > 0){ errors.push(...e); continue; }
+            const a = mapAction(view, outputId, list);
+            if(a){ Object.assign(action, a); changed += Object.keys(a[outputId]).length; }
+        }
         if(errors.length > 0) throw new Error(errors.join("\n"));
-        const action = mapAction(view, outputId, list);
-        if(!action) return { message: 200, data: { changed: 0 } };
+        if(changed === 0) return { message: 200, data: { changed: 0 } };
         await conn.activateChannelMap(id.substring(5), action);
-        return { message: 200, data: { changed: Object.keys(action[outputId] || {}).length } };
+        return { message: 200, data: { changed } };
     }
 
     async annotate(id:string, label:string|null): Promise<any> {
@@ -1621,7 +1630,7 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
                     return undefined;
                 },
             };
-            const view = buildChannelMapView(raw.io, raw.active, lookup);
+            const view = sortChannelMapView(buildChannelMapView(raw.io, raw.active, lookup));
             const outputs = view.outputs.map((o) => ({ ...o, segments: outputSegments(view, o) }));
             d.channelMap = {
                 readAt: raw.readAt || 0,

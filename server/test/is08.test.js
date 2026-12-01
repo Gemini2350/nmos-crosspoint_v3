@@ -184,3 +184,12 @@ test("malformed requests: wrong length, half-null, unknown input, channel out of
     const far = W(now); far[0] = { input: "ana", channel: 5 };
     assert.match(c.checkOutputMap(v, "mix", far)[0], /Analog In has no channel 5/);
 });
+
+test("the view in reading order: network first, local after, numbers numeric", () => {
+    const v = c.sortChannelMapView({
+        inputs: [{ id: "x", name: "USB In", kind: "local" }, { id: "b", name: "Receiver 12", kind: "receiver" }, { id: "a", name: "Receiver 3", kind: "receiver" }, { id: "s", name: "Stagebox", kind: "source" }],
+        outputs: [{ id: "h", name: "HP Out", kind: "local" }, { id: "t12", name: "Sender 12", kind: "sender" }, { id: "t3", name: "Sender 3", kind: "sender" }],
+    });
+    assert.deepEqual(v.inputs.map(i => i.id), ["a", "b", "s", "x"]);
+    assert.deepEqual(v.outputs.map(o => o.id), ["t3", "t12", "h"]);
+});

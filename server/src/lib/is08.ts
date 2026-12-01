@@ -181,6 +181,22 @@ export function buildChannelMapView(io: any, active: any, lookup: ChannelMapLook
     return { inputs, outputs };
 }
 
+const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const INPUT_ORDER: { [k: string]: number } = { receiver: 0, source: 1, local: 2 };
+const OUTPUT_ORDER: { [k: string]: number } = { sender: 0, source: 1, local: 2 };
+
+/** The order the operator reads: what comes over the network first
+ *  (receivers as inputs, senders as outputs), local ones after, each by
+ *  name with numbers in numeric order ("Sender 3" before "Sender 12").
+ *  A device lists its /io in any order (a Riedel NSA hands it out by id). */
+export function sortChannelMapView(view: ChannelMapView): ChannelMapView {
+    const inputs = view.inputs.slice().sort((a, b) =>
+        (INPUT_ORDER[a.kind] - INPUT_ORDER[b.kind]) || byName.compare(a.name, b.name) || byName.compare(a.id, b.id));
+    const outputs = view.outputs.slice().sort((a, b) =>
+        (OUTPUT_ORDER[a.kind] - OUTPUT_ORDER[b.kind]) || byName.compare(a.name, b.name) || byName.compare(a.id, b.id));
+    return { inputs, outputs };
+}
+
 /** The runs of an output: consecutive output channels fed by consecutive
  *  channels of the same input, and runs of unrouted channels. */
 export function outputSegments(view: ChannelMapView, output: ChannelMapOutput): ChannelMapSegment[] {

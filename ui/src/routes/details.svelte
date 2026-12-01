@@ -17,7 +17,7 @@
     import AudioMonitorPlayer from "../lib/AudioMonitor/AudioMonitorPlayer.svelte";
     import RenameDialog from "../lib/RenameDialog.svelte";
     import { legacyCopy, downloadText, fileSafe } from "../lib/clipboard";
-    import { cmTag, cmColor } from "../lib/channelMap";
+    import ChannelMapDialog from "../lib/ChannelMapDialog.svelte";
 
 
     // IS-07 (Event & Tally) travels over WebSocket or MQTT: no transport file.
@@ -567,24 +567,8 @@
     // The server sends it complete (names resolved, runs and ranges worked
     // out). Here only: which maps are open, short tags and colours for the
     // inputs, and the text the rows show.
-    let openChannelMaps:string[] = [];
-    function toggleChannelMap(dev:DeviceRow){
-      if(openChannelMaps.includes(dev.id)){
-        openChannelMaps = openChannelMaps.filter((d) => d !== dev.id);
-        return;
-      }
-      openChannelMaps = [...openChannelMaps, dev.id];
-      if(!(filter.expanded.devices || []).includes(dev.id)){ toggleDevice(dev.id); }
-    }
-    function showChannelMap(dev:DeviceRow){
-      if(!openChannelMaps.includes(dev.id)){ toggleChannelMap(dev); }
-    }
-    function rereadChannelMap(dev:DeviceRow){
-      ServerConnector.post("channelMapRead", { id: dev.id }).catch(()=>{});
-    }
-    function cmInputIndex(cm:any, id:string|null){
-      return (cm?.inputs || []).findIndex((x:any) => x.id === id);
-    }
+    // IS-08: the Channel Map opens as a window (ChannelMapDialog).
+    let cmDialog:ChannelMapDialog;
     function cmRange(a:number, b:number){ return a === b ? "" + a : a + "–" + b; }
     function cmSourcesText(segs:any[]){
       return segs.map((s:any) => s.input === null ? "muted " + cmRange(s.outFrom, s.outTo) : s.name + " " + cmRange(s.from, s.to)).join(" · ");
@@ -595,11 +579,6 @@
     function cmTargetsText(ts:any[]){
       return ts.map((t:any) => t.name + " " + t.ranges.map((r:any) => cmRange(r[0], r[1])).join(", ")).join(" · ");
     }
-    function cmOutputKind(o:any){
-      const n = o.channels.length + " ch";
-      return o.kind === "sender" ? "Sender · " + n : o.kind === "source" ? "Source · " + n : "Local output · " + n;
-    }
-    function cmTime(ms:number){ return ms ? new Date(ms).toLocaleTimeString() : ""; }
 
     // Expand / collapse every device at once (button next to the filters).
     // "Expand all" also unfolds collapsed node groups; "Collapse all" folds
@@ -1165,8 +1144,8 @@
               </span>
             {/if}
             {#if dev.channelMap}
-              <button class="det-cm-pill" class:det-cm-pill-open={isExpanded && openChannelMaps.includes(dev.id)}
-                      on:click|stopPropagation={()=>toggleChannelMap(dev)}
+              <button class="det-cm-pill"
+                      on:click|stopPropagation={()=>cmDialog.open(dev.id)}
                       use:OverlayMenuService.tooltip
                       data-tooltip={dev.channelMap.error ? "IS-08 Channel Map — last read failed: " + dev.channelMap.error : "IS-08 Channel Map: which input channels feed which output channels"}>
                 <Icon src={ArrowsRightLeft}></Icon>Channel Map{#if dev.channelMap.error}<span class="det-cm-pill-warn">!</span>{/if}
@@ -1245,7 +1224,7 @@
                           <span class="det-flow-name-text" use:OverlayMenuService.tooltip data-tooltip="{flow.name}">{flow.alias}</span>
                         {/if}
                         {#if flow.channelSources.length > 0}
-                          <button class="det-cm-hint" on:click={()=>showChannelMap(dev)}
+                          <button class="det-cm-hint" on:click={()=>cmDialog.open(dev.id)}
                                   use:OverlayMenuService.tooltip data-tooltip={cmSourcesTip(flow.channelSources)}>◂ {cmSourcesText(flow.channelSources)}</button>
                         {/if}
                         {#if flow.isVirtual}
@@ -1423,7 +1402,7 @@
                           <span class="det-flow-name-text" use:OverlayMenuService.tooltip data-tooltip="{recv.name}">{recv.alias}</span>
                         {/if}
                         {#if recv.channelTargets.length > 0}
-                          <button class="det-cm-hint" on:click={()=>showChannelMap(dev)}
+                          <button class="det-cm-hint" on:click={()=>cmDialog.open(dev.id)}
                                   use:OverlayMenuService.tooltip data-tooltip={"Its channels feed: " + cmTargetsText(recv.channelTargets)}>▸ {cmTargetsText(recv.channelTargets)}</button>
                         {/if}
                         <button on:click={()=>openLabelEditor(recv.id, "receiver", recv.name, recv.alias)} class="det-icon-btn det-hover"
@@ -1488,51 +1467,6 @@
               </table>
             {/if}
 
-            {#if dev.channelMap && openChannelMaps.includes(dev.id)}
-              {@const cm = dev.channelMap}
-              <div class="det-cm">
-                <div class="det-cm-head">
-                  <Icon src={ArrowsRightLeft}></Icon><span>Channel Map · IS-08</span>
-                  {#if cm.readAt}<span class="det-cm-time">read {cmTime(cm.readAt)}</span>{/if}
-                  <span class="det-cm-spacer"></span>
-                  <button class="btn btn-xs det-cm-btn" on:click={()=>rereadChannelMap(dev)}>Re-read</button>
-                </div>
-                {#if cm.error}
-                  <div class="det-cm-error">{cm.error}{cm.outputs.length > 0 ? " — showing the last map read." : ""}</div>
-                {/if}
-                {#if cm.sharedWith.length > 0}
-                  <div class="det-cm-note">The same Channel Mapping API also serves {cm.sharedWith.join(", ")}.</div>
-                {/if}
-                {#if cm.outputs.length > 0}
-                  <div class="det-cm-outputs">
-                    {#each cm.outputs as o (o.id)}
-                      <div class="det-cm-out">{o.name}<small>{cmOutputKind(o)}{o.deviceName ? " · " + o.deviceName : ""}</small></div>
-                      <div class="det-cm-chips">
-                        {#each o.channels as c, i}
-                          {@const k = cmInputIndex(cm, c.input)}
-                          {#if k < 0}
-                            <span class="det-cm-chip det-cm-chip-mute" use:OverlayMenuService.tooltip
-                                  data-tooltip={(c.label || "Channel " + (i + 1)) + ": muted"}><i>{i + 1}</i>—</span>
-                          {:else}
-                            <span class="det-cm-chip" style="--cm:{cmColor(k)}" use:OverlayMenuService.tooltip
-                                  data-tooltip={(c.label || "Channel " + (i + 1)) + " ← " + cm.inputs[k].name + " " + (cm.inputs[k].channels[c.inputChannel - 1] || "channel " + c.inputChannel)}><i>{i + 1}</i>{cmTag(k)}·{c.inputChannel}</span>
-                          {/if}
-                        {/each}
-                      </div>
-                    {/each}
-                  </div>
-                  <div class="det-cm-legend">
-                    {#each cm.inputs as inp, k (inp.id)}
-                      <span style="--cm:{cmColor(k)}" use:OverlayMenuService.tooltip
-                            data-tooltip={inp.deviceName ? "On the device: " + inp.deviceName : inp.name}>{cmTag(k)} = {inp.name} ({inp.channels.length} ch{inp.kind === "local" ? ", local input" : ""})</span>
-                    {/each}
-                  </div>
-                {:else if !cm.error}
-                  <div class="det-cm-note">The device lists no outputs.</div>
-                {/if}
-              </div>
-            {/if}
-
           {/if}
         </div>
       {/each}
@@ -1547,6 +1481,8 @@
     </ScrollArea>
   </div>
 
+
+  <ChannelMapDialog bind:this={cmDialog} state={sourceState} />
 
   <dialog bind:this={sdpModal} class="modal">
     <div class="modal-box det-sdp-modal">

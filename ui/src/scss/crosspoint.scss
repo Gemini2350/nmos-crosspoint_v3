@@ -2046,27 +2046,7 @@ html[data-theme="light"] .crosspoint {
     white-space: pre;
 }
 // IS-08: output channels (rows) x the device's input channels (columns).
-.sd-cm-scroll { overflow-x: auto; max-height: 60vh; overflow-y: auto; padding-bottom: 4px; }
-.sd-cm {
-    display: grid;
-    gap: 4px;
-    align-items: center;
-    justify-content: start;
-    font-size: 11.5px;
-    .sd-cm-in {
-        color: var(--c);
-        border-bottom: 2px solid var(--c);
-        font-weight: 700;
-        font-size: 12.5px;
-        padding-bottom: 3px;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        min-width: 0;
-    }
-    .sd-cm-num { text-align: center; opacity: 0.55; font-variant-numeric: tabular-nums; }
-    .sd-cm-row { opacity: 0.6; text-align: right; padding-right: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-}
+.sd-cm-scroll { overflow: auto; max-height: 60vh; padding-bottom: 4px; }
 .sd-cell {
     width: 20px;
     height: 20px;
@@ -2102,4 +2082,67 @@ html[data-theme="light"] .crosspoint {
     }
     .sd-take { background-color: #f87171; border-color: #f87171; color: #fff; }
     .sd-take:disabled { opacity: 0.45; }
+}
+
+// ----- Channel Map window (ChannelMapDialog.svelte, Details "Channel Map") -----
+// Same crosspoints as the sender dialog's IS-08 tab (.sd-cell), for every
+// output of the device. Inputs are labelled vertically: most are one or two
+// channels wide.
+.cmw-box {
+    width: auto;
+    max-width: min(1100px, calc(100vw - 32px));
+}
+.cmw-head {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    padding-right: 40px;
+    h3 { font-size: 1.15rem; font-weight: 700; margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+.cmw-time { font-size: 12px; opacity: 0.55; white-space: nowrap; }
+.cmw-sub { font-size: 13px; opacity: 0.65; margin: 3px 0 12px; }
+.cmw-msg { margin: 0 0 10px; }
+.cmw-scroll {
+    overflow: auto;
+    max-height: 62vh;
+    border: 1px solid theme('colors.base-content / 12%');
+    border-radius: 8px;
+    padding: 8px 10px;
+}
+.cmw-grid {
+    display: grid;
+    gap: 3px;
+    align-items: center;
+    justify-content: start;
+    font-size: 11.5px;
+    .cmw-in {
+        writing-mode: vertical-rl;
+        transform: rotate(180deg);
+        font-weight: 700;
+        font-size: 12px;
+        color: var(--c);
+        border-left: 2px solid var(--c);
+        padding-left: 2px;
+        white-space: nowrap;
+        align-self: end;
+        justify-self: center;
+        max-height: 130px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        &.cmw-in-local { font-weight: 600; opacity: 0.85; }
+    }
+    .cmw-num { text-align: center; opacity: 0.5; font-variant-numeric: tabular-nums; font-size: 10.5px; }
+    .cmw-out {
+        align-self: start;
+        font-weight: 600;
+        font-size: 12.5px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 200px;
+        padding: 1px 8px 0 0;
+        small { display: block; font-weight: 400; font-size: 10.5px; opacity: 0.55; }
+    }
+    .cmw-ch { opacity: 0.55; text-align: right; padding-right: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .cmw-sep { grid-column: 1 / -1; height: 1px; background-color: theme('colors.base-content / 10%'); margin: 2px 0; }
 }

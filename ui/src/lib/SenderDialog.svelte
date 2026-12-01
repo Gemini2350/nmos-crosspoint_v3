@@ -12,7 +12,8 @@
   import Bcp008Panel from "./Bcp008Panel.svelte";
   import { monitorStateName, monitorClassVal } from "./bcp008";
   import { copyText, downloadText, fileSafe } from "./clipboard";
-  import { cmColor } from "./channelMap";
+  import { cmColor, wantsOf, routable, cellClass, stagedCount, channelRowLabel } from "./channelMap";
+  import type { Want } from "./channelMap";
 
   export let state:any = null;          // the "crosspoint" sync object
   export let bcp008On:boolean = true;
@@ -190,13 +191,12 @@
   }
 
   // ----- IS-08: the channels of this sender's output -----
-  type Want = { input:string|null, channel:number|null };
   let wanted:Want[] = [];
   let cmKey = "";
   let cmTouched = false;
   let cmError = "";
   let cmBusy = false;
-  $: activeMap = (cmOut?.channels || []).map((c:any) => ({ input: c.input, channel: c.inputChannel })) as Want[];
+  $: activeMap = wantsOf(cmOut);
   function syncWanted(list:Want[]){
     const k = JSON.stringify(list);
     if(k === cmKey) return;
@@ -207,17 +207,7 @@
   // The colour follows the input's place among ALL inputs of the device, as
   // on the Details page; an input without channels has no column.
   $: inputs = ((cm?.inputs || []) as any[]).map((inp, k) => ({ ...inp, k })).filter((inp) => (inp.channels || []).length > 0);
-  $: staged = wanted.filter((w, i) => activeMap[i] && (w.input !== activeMap[i].input || w.channel !== activeMap[i].channel)).length;
-  function routable(out:any, inputId:string){ return !out?.routable || out.routable.includes(inputId); }
-  function cellClass(out:any, w:Want[], a:Want[], row:number, inputId:string, ch:number){
-    if(!routable(out, inputId)) return "sd-cell sd-cell-no";
-    const isW = w[row]?.input === inputId && w[row]?.channel === ch;
-    const isA = a[row]?.input === inputId && a[row]?.channel === ch;
-    if(isW && isA) return "sd-cell sd-cell-on";
-    if(isW) return "sd-cell sd-cell-new";
-    if(isA) return "sd-cell sd-cell-old";
-    return "sd-cell";
-  }
+  $: staged = stagedCount(wanted, activeMap);
   function pick(row:number, inputId:string, ch:number){
     if(!routable(cmOut, inputId) || cmBusy) return;
     const w = wanted[row];
@@ -250,13 +240,6 @@
     }).catch((e:any)=>{
       cmError = e?.message || "The device did not take the Channel Map.";
     }).finally(()=>{ cmBusy = false; });
-  }
-  // "1 L", "2 R"; a label that only repeats the number ("Ch 1") is left
-  // out, a long one lives in the tooltip.
-  function rowLabel(i:number){
-    const l = (cmOut?.channels?.[i]?.label || "").trim();
-    const plain = new RegExp("^(ch(annel)?\\s*)?0*" + (i + 1) + "$", "i").test(l);
-    return l && !plain && l.length <= 6 ? (i + 1) + " " + l : "" + (i + 1);
   }
 </script>
 
@@ -331,26 +314,25 @@
       {:else if tab === "IS-08" && cmOut}
         {#if cm.error}<div class="sd-error">Last read failed: {cm.error}</div>{/if}
         <div class="sd-cm-scroll">
-          <div class="sd-cm" style={"grid-template-columns: auto " + inputs.map((inp) => "repeat(" + inp.channels.length + ", 22px)").join(" 8px ")}>
+          <!-- The same grid as the Channel Map window: inputs labelled
+               vertically, most are one or two channels wide. -->
+          <div class="cmw-grid" style={"grid-template-columns: auto " + inputs.map((inp) => "repeat(" + inp.channels.length + ", 22px)").join(" ")}>
             <span></span>
-            {#each inputs as inp, k}
-              {#if k > 0}<span></span>{/if}
-              <span class="sd-cm-in" style={"grid-column: span " + inp.channels.length + "; --c:" + cmColor(inp.k)}
-                    use:OverlayMenuService.tooltip data-tooltip={(inp.deviceName ? "On the device: " + inp.deviceName + "\n" : "") + inp.channels.length + " ch" + (inp.blockSize > 1 ? ", routes in blocks of " + inp.blockSize : "") + (inp.reordering ? "" : ", keeps channel order") + (routable(cmOut, inp.id) ? "" : "\nNot routable to this sender")}>{inp.name}</span>
+            {#each inputs as inp}
+              <span class="cmw-in" class:cmw-in-local={inp.kind === "local"} style={"grid-column: span " + inp.channels.length + "; --c:" + cmColor(inp.k)}
+                    use:OverlayMenuService.tooltip data-tooltip={inp.name + (inp.deviceName ? "\nOn the device: " + inp.deviceName : "") + "\n" + inp.channels.length + " ch" + (inp.blockSize > 1 ? ", routes in blocks of " + inp.blockSize : "") + (inp.reordering ? "" : ", keeps channel order") + (routable(cmOut, inp.id) ? "" : "\nNot routable to this sender")}>{inp.name}</span>
             {/each}
             <span></span>
-            {#each inputs as inp, k}
-              {#if k > 0}<span></span>{/if}
+            {#each inputs as inp}
               {#each inp.channels as label, c}
-                <span class="sd-cm-num" use:OverlayMenuService.tooltip data-tooltip={label || ""}>{c + 1}</span>
+                <span class="cmw-num" use:OverlayMenuService.tooltip data-tooltip={label || ""}>{c + 1}</span>
               {/each}
             {/each}
             {#each cmOut.channels as och, row}
-              <span class="sd-cm-row" use:OverlayMenuService.tooltip data-tooltip={och.label || ""}>{rowLabel(row)}</span>
-              {#each inputs as inp, k}
-                {#if k > 0}<span></span>{/if}
+              <span class="cmw-ch" use:OverlayMenuService.tooltip data-tooltip={och.label || ""}>{channelRowLabel(och.label, row)}</span>
+              {#each inputs as inp}
                 {#each inp.channels as label, c}
-                  <button class={cellClass(cmOut, wanted, activeMap, row, inp.id, c + 1)} style={"--c:" + cmColor(inp.k)}
+                  <button class={cellClass(cmOut, wanted[row], activeMap[row], inp.id, c + 1)} style={"--c:" + cmColor(inp.k)}
                           disabled={!routable(cmOut, inp.id)} aria-label={"Channel " + (row + 1) + " from " + inp.name + " " + (c + 1)}
                           on:click={()=>pick(row, inp.id, c + 1)}></button>
                 {/each}
