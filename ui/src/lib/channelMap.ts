@@ -43,3 +43,10 @@ export function channelRowLabel(label: string, i: number): string {
   const plain = new RegExp("^(ch(annel)?\\s*)?0*" + (i + 1) + "$", "i").test(l);
   return l && !plain && l.length <= 6 ? (i + 1) + " " + l : "" + (i + 1);
 }
+
+/** As cellClass, seen from one input (the receiver dialog): an output
+ *  channel that another input feeds is dotted -- taking it moves it here. */
+export function cellClassFromInput(out: any, w: Want | undefined, a: Want | undefined, inputId: string, ch: number): string {
+  const c = cellClass(out, w, a, inputId, ch);
+  return (c === "sd-cell" && w && w.input !== null) ? "sd-cell sd-cell-other" : c;
+}

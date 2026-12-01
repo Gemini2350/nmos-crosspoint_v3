@@ -86,3 +86,46 @@ test("long receiver lists end in '+ N more'; an unavailable sender only says so"
     // A bitrate at an estimated maximum (JPEG XS) says so.
     assert.match(row(senderCard(base({ bitrate: { v: 150, hint: "max" } })), "Format").v, /≤ 150\.0 Mbit\/s$/);
 });
+
+// ----- Receivers (the receiver dialog) -----
+const { receiverCard } = require("../dist/lib/senderCard");
+const rxBase = (o = {}) => ({
+    available: true, active: true, transport: "rtp",
+    format: "2Ch 24bit 48kHz", codec: "24 Bit LPCM", bitrate: { v: 2.96, hint: "ok" },
+    legs: [{ index: 0, dstIp: "239.112.0.17", dstPort: 5004, srcIp: "10.1.2.111" }, { index: 1, dstIp: "239.112.0.18", dstPort: 5004, srcIp: "" }],
+    mxl: null, is07: null, connectedLabel: "Riedel-NSA I/O Device / 1 kHz", capLimits: "L16/L24",
+    bcp008Enabled: true, monitor: null, ...o,
+});
+
+test("a connected receiver: what it takes, from whom, where, what it accepts", () => {
+    const c = receiverCard(rxBase());
+    assert.equal(c.state, "Active");
+    assert.deepEqual(c.rows.map(r => r.k), ["Format", "From", "Leg 1", "Leg 2", "Accepts", "Health"]);
+    assert.equal(row(c, "Format").v, "2Ch 24bit 48kHz · 24 Bit LPCM · 3.0 Mbit/s");
+    assert.equal(row(c, "From").v, "Riedel-NSA I/O Device / 1 kHz");
+    assert.equal(row(c, "Leg 1").v, "239.112.0.17:5004 ← 10.1.2.111");
+    assert.equal(row(c, "Accepts").v, "L16/L24");
+});
+
+test("not connected, a sender the registry does not know, no caps, several constraint sets", () => {
+    const off = receiverCard(rxBase({ active: false, legs: [], connectedLabel: "", format: "", codec: "", bitrate: { v: 0, hint: "unknown" } }));
+    assert.equal(off.state, "Inactive");
+    assert.deepEqual(row(off, "From"), { k: "From", v: "nothing connected", tone: "dim" });
+    assert.equal(row(off, "Format"), undefined);
+    assert.equal(row(off, "Leg 1"), undefined);
+    const stranger = receiverCard(rxBase({ connectedLabel: "", legs: [{ index: 0, dstIp: "239.9.9.9", dstPort: 5004, srcIp: "" }] }));
+    assert.deepEqual(row(stranger, "From"), { k: "From", v: "a sender the registry does not know", tone: "warn" });
+    assert.equal(row(stranger, "Multicast").v, "239.9.9.9:5004");
+    const none = receiverCard(rxBase({ capLimits: "" }));
+    assert.deepEqual(row(none, "Accepts"), { k: "Accepts", v: "no capabilities published", tone: "dim" });
+    const two = receiverCard(rxBase({ capLimits: "L24 · 2 ch\nL16 · 8 ch" }));
+    assert.deepEqual(two.rows.filter(r => r.k === "Accepts" || (r.k === "" && /ch$/.test(r.v))).map(r => r.v), ["L24 · 2 ch", "L16 · 8 ch"]);
+});
+
+test("a receiver's BCP-008 state and message, as a sender's", () => {
+    const c = receiverCard(rxBase({ monitor: { status: 3, message: "No packets on leg 2" } }));
+    assert.equal(c.state, "Unhealthy");
+    assert.equal(c.tone, "err");
+    assert.deepEqual(row(c, "Message"), { k: "Message", v: "No packets on leg 2", tone: "err" });
+    assert.equal(receiverCard(rxBase({ available: false })).rows.length, 0);
+});

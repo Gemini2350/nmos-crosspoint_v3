@@ -11,7 +11,7 @@ import { Bcp008Monitor } from "./bcp008Monitor";
 import { Is07Monitor } from "./is07Monitor";
 import { flowCapAttrs, capSignature, acceptedSignatures, capsSummary } from "./receiverCaps";
 import { clashingOwners } from "./senderAlias";
-import { senderCard, SenderCard } from "./senderCard";
+import { senderCard, receiverCard, SenderCard } from "./senderCard";
 import { buildChannelMapView, sortChannelMapView, outputSegments, receiverTargets, checkOutputMap, mapAction, WantedChannel, ChannelMapLookup, ChannelMapInput, ChannelMapOutput, ChannelMapSegment, ChannelMapTarget } from "./is08";
 
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -1838,6 +1838,7 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
         let nodeSums:{ [nodeId:string]: { tx:BandwidthSum, rx:BandwidthSum } } = {};
         // Who takes each sender right now: "<Device> / <Receiver>".
         let receiversOf:{ [senderFlowId:string]: string[] } = {};
+        const bcp008Enabled = this.settings?.bcp008?.enabled !== false;
         for(let dev of this.crosspointState.devices){
             if(dev.available) totals.devices.avail++;
             totals.devices.total++;
@@ -1925,6 +1926,19 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
                     f.monitor   = this.buildMonitorStatus(nmosId);
                     f.capLimits = nmosId ? this.buildReceiverCapsSummary(nmosId) : "";
                     monTrack(monRx, f.monitor);
+                    // The receiver dialog (senderCard.receiverCard).
+                    try{
+                        f.card = receiverCard({
+                            available: !!f.available, active: !!f.active,
+                            transport: f.capabilities?.transport || "",
+                            format: f.format || "", codec: f.codec || "", bitrate: f.bitrate,
+                            legs: f.legs || [], mxl: f.mxl || null, is07: f.is07 || null,
+                            connectedLabel: f.connectedSenderLabel || "",
+                            capLimits: f.capLimits || "",
+                            bcp008Enabled,
+                            monitor: f.monitor || null,
+                        });
+                    }catch(e){ f.card = undefined; }
                     // A receiver takes its connected sender's bitrate, on the
                     // legs it has enabled itself. Taking from a sender the
                     // registry does not have: counted, bitrate unknown.
@@ -1959,7 +1973,6 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
         (this.crosspointState as CrosspointState).nodeBandwidth = nodeBandwidth;
 
         // Pass 4: the hover card of every sender (senderCard.ts).
-        const bcp008Enabled = this.settings?.bcp008?.enabled !== false;
         for(const sf of cardSenders){
             try{
                 sf.card = senderCard({
@@ -2128,6 +2141,8 @@ export interface CrosspointFlow {
     is07?:{ tag:string, host:string, tip:string } | null,
     // Sender: the hover card in the matrix (senderCard.ts) -- state, format,
     // addresses, the receivers taking it, BCP-008 health or that none is read.
+    // Receiver: the same for its dialog (receiverCard) -- what it takes from
+    // which sender, what it accepts, its health.
     card?:SenderCard,
     // BCP-004-01 compatibility, computed here so the UI only compares:
     // sender — signature of the flow attributes receivers' caps test against;

@@ -10,7 +10,8 @@
     import MidLabel from "../lib/MidLabel.svelte";
     import RenameDialog from "../lib/RenameDialog.svelte";
     import SenderDialog from "../lib/SenderDialog.svelte";
-    import Bcp008Panel from "../lib/Bcp008Panel.svelte";
+    import ReceiverDialog from "../lib/ReceiverDialog.svelte";
+    import ChannelMapDialog from "../lib/ChannelMapDialog.svelte";
     import { monitorStateName, monitorClassVal, monitorMsg } from "../lib/bcp008";
     import OverlayMenuService from "../lib/OverlayMenu/OverlayMenuService";
     
@@ -392,7 +393,6 @@
         sourceState = obj;
         rebuildDeviceFamilies();
         scheduleFilter();
-        refreshMonitorModalFlow();
       });
     });
 
@@ -1835,73 +1835,14 @@
       return t;
     }
 
-    // A sender's glyph opens the sender dialog (BCP-008, stream, SDP, IS-08);
-    // a receiver's opens the status modal below.
+    // A sender's glyph opens the sender dialog, a receiver's the receiver
+    // dialog (BCP-008 first when there is a monitor, stream, SDP, IS-08).
+    // The receiver dialog disconnects the way the matrix does and opens the
+    // device's whole Channel Map window.
     let senderDialog:SenderDialog;
+    let receiverDialog:ReceiverDialog;
+    let cmDialog:ChannelMapDialog;
 
-    // Status modal (click on the symbol): full breakdown + counter reset.
-    let monitorModal:any;
-    let monitorModalFlow:any = null;
-    // Packet counters (lost/late resp. transmission errors) are IS-12
-    // METHODS, not subscribable properties — fetched live on modal open.
-    let monitorModalCounters:any = null;   // null = loading, [] = none
-    // JSON snapshot of the monitor at open/refresh time — change detection
-    // must not compare object references (the sync may patch in place).
-    let monitorModalMonitorJson = "";
-    function openMonitorModal(flow:any){
-      monitorModalFlow = flow;
-      monitorModalMonitorJson = JSON.stringify(flow.monitor);
-      monitorModalCounters = null;
-      monitorModal.showModal();
-      ServerConnector.post("bcp008Counters", { id: flow.id }).then((r:any)=>{
-        monitorModalCounters = (r && r.data && Array.isArray(r.data.groups)) ? r.data.groups : [];
-      }).catch(()=>{ monitorModalCounters = []; });
-    }
-    function resetMonitorCounters(){
-      if(!monitorModalFlow) return;
-      ServerConnector.post("bcp008Reset", { id: monitorModalFlow.id }).then(()=>{
-        monitorModal.close();
-      }).catch((e:any)=>{
-        ServerConnector.addFeedback({ message: "Counter reset failed: " + (e?.message || e), level: "error" });
-      });
-    }
-
-    /**
-     * The modal holds the flow object captured at click time, so without
-     * this it kept showing that snapshot while the heart behind it updated.
-     * Re-resolve the flow by id on every crosspoint sync push (no polling —
-     * it rides the updates the page receives anyway). When the monitor
-     * status actually changed, the packet counters are re-fetched once too:
-     * a transition usually means those moved as well.
-     */
-    function refreshMonitorModalFlow(){
-      if(!monitorModalFlow || !monitorModal || !monitorModal.open) return;
-      let id = monitorModalFlow.id;
-      try{
-        for(let dev of (sourceState.devices || [])){
-          for(let kind of ["senders", "receivers"]){
-            for(let type of Object.keys(dev[kind] || {})){
-              for(let f of (dev[kind][type] || [])){
-                if(f && f.id === id){
-                  let nowJson = JSON.stringify(f.monitor);
-                  let changed = nowJson !== monitorModalMonitorJson;
-                  monitorModalMonitorJson = nowJson;
-                  monitorModalFlow = f;
-                  if(changed){
-                    ServerConnector.post("bcp008Counters", { id }).then((r:any)=>{
-                      if(monitorModalFlow && monitorModalFlow.id === id){
-                        monitorModalCounters = (r && r.data && Array.isArray(r.data.groups)) ? r.data.groups : [];
-                      }
-                    }).catch(()=>{});
-                  }
-                  return;
-                }
-              }
-            }
-          }
-        }
-      }catch(e){}
-    }
 
     // The matrix pill is a quick glance, so the SDR/BT709 defaults are
     // dropped from video formats ("1920x1080i25 BT709 SDR YCbCr 8Bit" →
@@ -2201,7 +2142,7 @@
                         --></span><!--
                         --><span class={"cp-type cp-type-"+flow.type + " " + getDisconnectClass(dev,flow) + " " + (flow.active ? "active" : "") + monitorRing(flow)}
                               on:mouseenter={placeDetail}
-                              on:click|stopPropagation={()=>{ if(bcp008On && flow.monitor){ openMonitorModal(flow); } }}><Icon src={getFlowTypeIcon(flow.type, false)}></Icon>{#if transportFamily(flow.capabilities?.transport) === "mxl"}<span class="cp-mxl-tag">MXL</span>{/if}{#if bcp008On && flow.monitor && (flow.monitor.counter || 0) > 0}<span class="cp-status-count">{flow.monitor.counter}</span>{/if}<!--
+                              on:click|stopPropagation={()=>receiverDialog.open(flow)}><Icon src={getFlowTypeIcon(flow.type, false)}></Icon>{#if transportFamily(flow.capabilities?.transport) === "mxl"}<span class="cp-mxl-tag">MXL</span>{/if}{#if bcp008On && flow.monitor && (flow.monitor.counter || 0) > 0}<span class="cp-status-count">{flow.monitor.counter}</span>{/if}<!--
                           --><span class="cp-detail cp-detail-caps"><span class="cp-detail-head">Accepts</span>{#each capLines(flow.capLimits) as line}<span class="cp-detail-main">{line}</span>{/each}{#if eventFlows[flow.id]}<span class="cp-detail-msg">{liveDetail(eventFlows[flow.id])}</span>{/if}{#if typeDetailState(flow)}<span class="cp-detail-state">{typeDetailState(flow)}</span>{/if}{#if typeDetailMessage(flow)}<span class="cp-detail-msg">{typeDetailMessage(flow)}</span>{/if}</span><!--
                         --></span><!--
                                               --></td>
@@ -2276,24 +2217,9 @@
 
   <SenderDialog bind:this={senderDialog} state={sourceState} {bcp008On} />
 
-  <dialog bind:this={monitorModal} class="modal">
-      <div class="modal-box">
-        <form method="dialog">
-          <button class="btn btn-sm btn-circle btn-ghost absolute right-2 top-2">✕</button>
-        </form>
-        {#if monitorModalFlow && monitorModalFlow.monitor}
-          {@const m = monitorModalFlow.monitor}
-          <h3 class="font-bold text-lg cp-monitor-title">Status – {monitorModalFlow.alias || monitorModalFlow.name || monitorModalFlow.id}
-            <span class={"cp-monitor-state " + monitorClassVal(m.status)}>{monitorStateName(m.status)}</span></h3>
-          <Bcp008Panel monitor={m} counters={monitorModalCounters} />
-        {:else}
-          <h3 class="font-bold text-lg">Status</h3>
-        {/if}
-        <div class="modal-action">
-          <button class="btn" on:click={resetMonitorCounters}>Reset counters &amp; messages</button>
-        </div>
-      </div>
-    </dialog>
+  <ReceiverDialog bind:this={receiverDialog} state={sourceState} {bcp008On}
+                  onDisconnect={(d, f)=>connect(null, null, d, f)} onOpenMap={(id)=>cmDialog.open(id)} />
+  <ChannelMapDialog bind:this={cmDialog} state={sourceState} />
 
     <dialog bind:this={preparedModal} class="modal">
       <div class="modal-box" style="max-width:80%;">

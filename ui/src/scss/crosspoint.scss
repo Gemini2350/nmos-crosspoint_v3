@@ -359,8 +359,10 @@ $cp-border: 1px solid transparent;
         // In a 32px row the tag has 6px below the glyph: further down it
         // would sit on the line to the next row.
         tbody td.cp-line-stick .cp-type .cp-mxl-tag { bottom: -5px; }
-        // Every sender glyph opens the sender dialog.
+        // Every sender glyph opens the sender dialog, every receiver glyph
+        // the receiver dialog.
         thead th .cp-type { position: relative; left: 1.5px; cursor: pointer; }
+        tbody td.cp-line-stick .cp-type { cursor: pointer; }
 
         // ----- BCP-008 state IS the colour of the essence glyph -----
         //   green   healthy
@@ -2033,6 +2035,12 @@ html[data-theme="light"] .crosspoint {
     .sd-v-mono { font-variant-numeric: tabular-nums; }
 }
 .sd-note { font-size: 12px; opacity: 0.6; margin-top: 10px; }
+.sd-note-top { margin: 0 0 8px; }
+.sd-info-first { margin-top: 0; }
+.sd-info .sd-v-strong { font-weight: 600; }
+// Disconnect: the red of the matrix's disconnect button.
+.sd-disconnect { background-color: theme('colors.red.800'); border-color: theme('colors.red.800'); color: #fff; }
+.sd-disconnect:hover:not(:disabled) { background-color: theme('colors.red.700'); border-color: theme('colors.red.700'); }
 .sd-error { color: #e21e1e; font-size: 13px; margin-top: 10px; white-space: pre-line; }
 .sd-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .sd-copied { background-color: #15803d; border-color: #15803d; color: #fff; }
@@ -2059,6 +2067,8 @@ html[data-theme="light"] .crosspoint {
     &.sd-cell-on  { background-color: var(--c); }
     &.sd-cell-new { background-color: var(--c); outline: 2.5px solid #f59e0b; outline-offset: 1px; }
     &.sd-cell-old { background-color: transparent; border: 2px dashed #f59e0b; }
+    // Receiver dialog: another input feeds this output channel now.
+    &.sd-cell-other { background-color: transparent; border: 2px dotted theme('colors.base-content / 40%'); }
     &.sd-cell-no  {
         background: repeating-linear-gradient(45deg, theme('colors.base-content / 14%') 0 2px, transparent 2px 5px);
         cursor: not-allowed;
@@ -2072,6 +2082,8 @@ html[data-theme="light"] .crosspoint {
     margin-top: 14px;
     .sd-cm-staged { color: #f59e0b; font-weight: 700; font-size: 13px; margin-right: auto; }
     .sd-cm-none { color: inherit; opacity: 0.5; font-weight: 400; }
+    .sd-open { margin-right: auto; }
+    .sd-cm-staged-mid { margin-right: 0; }
     .sd-cm-select {
         font-size: 13px;
         height: 2rem;

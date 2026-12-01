@@ -79,21 +79,24 @@ function isMulticast(ip: string): boolean {
     return (first >= 224 && first <= 239) || /^ff/i.test("" + ip);
 }
 
-export function senderCard(i: SenderCardInput): SenderCard {
-    const rows: SenderCardRow[] = [];
-
-    let state: string, tone: SenderCardTone;
+function stateOf(i: { available: boolean, active: boolean, bcp008Enabled: boolean, monitor?: { status: number } | null }): { state: string, tone: SenderCardTone, monitored: boolean } {
     const monitored = i.bcp008Enabled && !!i.monitor && typeof i.monitor.status === "number";
-    if (!i.available) { state = "Unavailable"; tone = "off"; }
-    else if (monitored) {
+    if (!i.available) return { state: "Unavailable", tone: "off", monitored };
+    if (monitored) {
         const s = Math.max(0, Math.min(3, i.monitor!.status | 0));
-        state = STATE_NAMES[s]; tone = STATE_TONES[s];
+        return { state: STATE_NAMES[s], tone: STATE_TONES[s], monitored };
     }
-    else { state = i.active ? "Active" : "Inactive"; tone = i.active ? "on" : "off"; }
+    return { state: i.active ? "Active" : "Inactive", tone: i.active ? "on" : "off", monitored };
+}
 
-    const media = [shortFormat(i.format), i.codec, rateText(i.bitrate)].filter((x) => !!x);
+function mediaRow(rows: SenderCardRow[], format: string, codec: string, bitrate: FlowBitrate) {
+    const media = [shortFormat(format), codec, rateText(bitrate)].filter((x) => !!x);
     if (media.length > 0) rows.push({ k: "Format", v: media.join(" · ") });
+}
 
+/** Where the stream is: MXL flow and domain, the IS-07 endpoint, or the
+ *  RTP destination per leg (and duplicates of it). */
+function addressRows(rows: SenderCardRow[], i: { transport: string, legs: SenderCardLeg[], mxl?: { domainId: string, flowId: string } | null, is07?: { tag: string, host: string } | null }) {
     if (i.transport === "mxl") {
         rows.push({ k: "MXL flow", v: i.mxl?.flowId || "—", tone: "mono" });
         rows.push({ k: "Domain", v: i.mxl?.domainId || "—", tone: "mono" });
@@ -109,6 +112,22 @@ export function senderCard(i: SenderCardInput): SenderCard {
             if (l.dup) rows.push({ k: "Duplicate", v: l.dstIp + " also sent by " + (l.dupText || "another active sender"), tone: "warn" });
         }
     }
+}
+
+function healthRows(rows: SenderCardRow[], i: { available: boolean, bcp008Enabled: boolean, monitor?: { status: number, message: string } | null }, monitored: boolean) {
+    if (i.available && i.bcp008Enabled) {
+        if (!monitored) rows.push({ k: "Health", v: "not monitored (no BCP-008)", tone: "dim" });
+        else if (i.monitor!.status >= 2 && i.monitor!.message) {
+            rows.push({ k: "Message", v: i.monitor!.message, tone: i.monitor!.status === 3 ? "err" : "warn" });
+        }
+    }
+}
+
+export function senderCard(i: SenderCardInput): SenderCard {
+    const rows: SenderCardRow[] = [];
+    const { state, tone, monitored } = stateOf(i);
+    mediaRow(rows, i.format, i.codec, i.bitrate);
+    if (i.transport === "mxl" || i.transport === "websocket" || i.transport === "mqtt" || i.legs.length > 0) addressRows(rows, i);
     if (i.available && !i.manifestOk && (i.transport === "rtp" || i.transport === "")) {
         rows.push({ k: "SDP", v: "not readable", tone: "warn" });
     }
@@ -120,12 +139,45 @@ export function senderCard(i: SenderCardInput): SenderCard {
         if (i.receivers.length > shown) rows.push({ k: "", v: "+ " + (i.receivers.length - shown) + " more", tone: "dim" });
     }
 
-    if (i.available && i.bcp008Enabled) {
-        if (!monitored) rows.push({ k: "Health", v: "not monitored (no BCP-008)", tone: "dim" });
-        else if (i.monitor!.status >= 2 && i.monitor!.message) {
-            rows.push({ k: "Message", v: i.monitor!.message, tone: i.monitor!.status === 3 ? "err" : "warn" });
-        }
-    }
+    healthRows(rows, i, monitored);
+    return { state, tone, rows };
+}
 
+export interface ReceiverCardInput {
+    available: boolean;
+    active: boolean;                            // IS-04 subscription.active
+    transport: string;
+    format: string;                             // of the connected sender
+    codec: string;
+    bitrate: FlowBitrate;
+    legs: SenderCardLeg[];                      // the connected sender's
+    mxl?: { domainId: string, flowId: string } | null;
+    is07?: { tag: string, host: string } | null;
+    connectedLabel: string;                     // "" = no sender known
+    capLimits: string;                          // "\n"-separated, "" = none published
+    bcp008Enabled: boolean;
+    monitor?: { status: number, message: string } | null;
+}
+
+/** The receiver's dialog: what it takes now (from which sender, where the
+ *  stream is), what it accepts (BCP-004-01), and its health -- the same
+ *  state line and rows as a sender's card. */
+export function receiverCard(i: ReceiverCardInput): SenderCard {
+    const rows: SenderCardRow[] = [];
+    const { state, tone, monitored } = stateOf(i);
+    const taking = i.available && i.active;
+    if (taking) mediaRow(rows, i.format, i.codec, i.bitrate);
+    if (i.available) {
+        if (!i.active) rows.push({ k: "From", v: "nothing connected", tone: "dim" });
+        else if (i.connectedLabel) rows.push({ k: "From", v: i.connectedLabel });
+        else rows.push({ k: "From", v: "a sender the registry does not know", tone: "warn" });
+    }
+    if (taking && (i.connectedLabel || i.legs.length > 0)) addressRows(rows, i);
+    if (i.available) {
+        const caps = (i.capLimits || "").split("\n").map((x) => x.trim()).filter((x) => !!x);
+        if (caps.length === 0) rows.push({ k: "Accepts", v: "no capabilities published", tone: "dim" });
+        caps.forEach((c, n) => rows.push({ k: n === 0 ? "Accepts" : "", v: c }));
+    }
+    healthRows(rows, i, monitored);
     return { state, tone, rows };
 }
