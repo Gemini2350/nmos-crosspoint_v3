@@ -270,7 +270,6 @@
           <button class="btn btn-sm sd-take" on:click={takeMap} disabled={staged === 0 || cmBusy}>{cmBusy ? "Taking…" : "Take"}</button>
         </div>
         {#if cmError}<div class="sd-error">{cmError}</div>{/if}
-        <div class="sd-note">Rows: every output of the device; columns: the channels of this receiver. One crosspoint per output channel; click it again to unroute. Dotted: something else (another input, or another channel of this one) feeds that output channel now; taking it here moves it. Hatched: the device does not route this input there.</div>
       {/if}
     {/if}
   </div>

@@ -352,7 +352,6 @@
           <button class="btn btn-sm sd-take" on:click={takeMap} disabled={staged === 0 || cmBusy}>{cmBusy ? "Taking…" : "Take"}</button>
         </div>
         {#if cmError}<div class="sd-error">{cmError}</div>{/if}
-        <div class="sd-note">One crosspoint per channel; click it again to unroute. Hatched: the device does not route that input to this sender. Take writes all staged changes in one IS-08 activation.</div>
       {/if}
     {/if}
   </div>

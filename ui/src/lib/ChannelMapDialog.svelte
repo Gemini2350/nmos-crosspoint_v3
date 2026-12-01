@@ -158,7 +158,6 @@
           <button class="btn btn-sm sd-take" on:click={take} disabled={staged === 0 || busy}>{busy ? "Taking…" : "Take"}</button>
         </div>
         {#if error}<div class="sd-error">{error}</div>{/if}
-        <div class="sd-note">Rows: the outputs (senders first, then local outputs); columns: the inputs. One crosspoint per output channel; click it again to unroute. Hatched: the device does not route that input to that output. Take writes all staged changes in one IS-08 activation.</div>
       {:else}
         {#if !cm.error}<div class="sd-note">The device lists no {outputs.length === 0 ? "outputs" : "inputs"}.</div>{/if}
         <div class="sd-cm-foot"><span class="sd-cm-staged sd-cm-none"></span><button class="btn btn-sm" on:click={reread}>Re-read</button></div>

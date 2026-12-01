@@ -368,3 +368,21 @@ html[data-theme="light"] {
     position: relative;
     top: -0.45em;
 }
+
+// Every window's ✕ stays in reach. It sat absolutely in the scrolling
+// modal box and went up with the content; now the strip it sits in sticks
+// to the top of the box (height 0, so nothing below moves) and the ✕ keeps
+// its old place, 0.5rem from the corner, scrolled or not. The background
+// keeps it readable over content passing underneath.
+.modal-box form[method="dialog"]:has(> .btn-circle.absolute) {
+    position: sticky;
+    top: 0;                 // sticky counts from inside the box's padding
+    height: 0;
+    z-index: 40;
+    > .btn-circle.absolute {
+        top: -1rem;
+        right: -1rem;
+        background-color: theme('colors.base-100');
+        &:hover { background-color: theme('colors.base-200'); }
+    }
+}
