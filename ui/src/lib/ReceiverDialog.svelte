@@ -173,10 +173,10 @@
     dialog.close();
     onOpenMap(id);
   }
-  function rowName(inp:any, c:number){
-    return myInputs.length > 1 ? inp.name + " " + (c + 1) : channelRowLabel(inp.channels[c] || "", c);
+  function outputKind(o:any){
+    const n = o.channels.length + " ch";
+    return o.kind === "sender" ? "Sender · " + n : o.kind === "source" ? "Source · " + n : "Local output · " + n;
   }
-  function outputColour(o:any){ return o.kind === "local" ? "#94a3b8" : "#64748b"; }
 </script>
 
 <dialog bind:this={dialog} class="modal" on:close={onClose}>
@@ -229,23 +229,30 @@
       {:else if tab === "IS-08" && myInputs.length > 0}
         {#if cm.error}<div class="sd-error">Last read failed: {cm.error}</div>{/if}
         <div class="sd-cm-scroll">
-          <div class="cmw-grid" style={"grid-template-columns: auto " + outputs.map((o) => "repeat(" + o.channels.length + ", 22px)").join(" ")}>
-            <span></span>
-            {#each outputs as o}
-              <span class="cmw-in" class:cmw-in-local={o.kind === "local"} style={"grid-column: span " + o.channels.length + "; --c:" + outputColour(o)}
-                    use:OverlayMenuService.tooltip data-tooltip={o.name + (o.deviceName ? "\nOn the device: " + o.deviceName : "") + "\n" + (o.kind === "sender" ? "Sender" : o.kind === "source" ? "Source" : "Local output") + " · " + o.channels.length + " ch"}>{o.name}</span>
-            {/each}
-            <span></span>
-            {#each outputs as o}
-              {#each o.channels as och, n}
-                <span class="cmw-num" use:OverlayMenuService.tooltip data-tooltip={och.label || ""}>{n + 1}</span>
-              {/each}
+          <!-- Signal flow as in the Crosspoint and the Channel Map window:
+               this receiver's channels (the source) across the top, every
+               output of the device (the destinations) down the left. -->
+          <div class="cmw-grid" style={"grid-template-columns: auto auto " + myInputs.map((inp) => "repeat(" + inp.channels.length + ", 22px)").join(" ")}>
+            <span class="cmw-corner" style="grid-column: 1 / span 2; grid-row: 1 / span 2"><span class="cmw-axis cmw-axis-in">Inputs <b>→</b></span><span class="cmw-axis cmw-axis-out">Outputs <b>→</b></span></span>
+            {#each myInputs as inp}
+              <span class="cmw-in" style={"grid-column: span " + inp.channels.length + "; --c:" + cmColor(inp.k)}
+                    use:OverlayMenuService.tooltip data-tooltip={inp.name + (inp.deviceName ? "\nOn the device: " + inp.deviceName : "") + "\n" + inp.channels.length + " ch" + (inp.blockSize > 1 ? ", routes in blocks of " + inp.blockSize : "") + (inp.reordering ? "" : ", keeps channel order")}>{inp.name}</span>
             {/each}
             {#each myInputs as inp}
               {#each inp.channels as label, c}
-                <span class="cmw-ch" use:OverlayMenuService.tooltip data-tooltip={label || ""}>{rowName(inp, c)}</span>
-                {#each outputs as o}
-                  {#each o.channels as och, n}
+                <span class="cmw-num" use:OverlayMenuService.tooltip data-tooltip={label || ""}>{c + 1}</span>
+              {/each}
+            {/each}
+            {#each outputs as o (o.id)}
+              <span class="cmw-sep"></span>
+              {#each o.channels as och, n}
+                {#if n === 0}
+                  <span class="cmw-out" style={"grid-row: span " + o.channels.length}
+                        use:OverlayMenuService.tooltip data-tooltip={o.name + (o.deviceName ? "\nOn the device: " + o.deviceName : "") + (o.mayMute ? "" : "\nNo silent channels")}>{o.name}<small>{outputKind(o)}</small></span>
+                {/if}
+                <span class="cmw-ch" use:OverlayMenuService.tooltip data-tooltip={och.label || ""}>{channelRowLabel(och.label, n)}</span>
+                {#each myInputs as inp}
+                  {#each inp.channels as label, c}
                     <button class={cellClassFromInput(o, wanted[o.id]?.[n], active[o.id]?.[n], inp.id, c + 1)} style={"--c:" + cmColor(inp.k)}
                             disabled={!routable(o, inp.id)} aria-label={o.name + " channel " + (n + 1) + " from " + inp.name + " " + (c + 1)}
                             on:click={()=>pick(o, n, inp.id, c + 1)}></button>
@@ -263,7 +270,7 @@
           <button class="btn btn-sm sd-take" on:click={takeMap} disabled={staged === 0 || cmBusy}>{cmBusy ? "Taking…" : "Take"}</button>
         </div>
         {#if cmError}<div class="sd-error">{cmError}</div>{/if}
-        <div class="sd-note">Columns: every output channel of the device. One crosspoint per output channel; click it again to unroute. Dotted: something else (another input, or another channel of this one) feeds that output channel now; taking it here moves it. Hatched: the device does not route this input there.</div>
+        <div class="sd-note">Rows: every output of the device; columns: the channels of this receiver. One crosspoint per output channel; click it again to unroute. Dotted: something else (another input, or another channel of this one) feeds that output channel now; taking it here moves it. Hatched: the device does not route this input there.</div>
       {/if}
     {/if}
   </div>

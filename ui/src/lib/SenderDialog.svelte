@@ -317,12 +317,11 @@
           <!-- The same grid as the Channel Map window: inputs labelled
                vertically, most are one or two channels wide. -->
           <div class="cmw-grid" style={"grid-template-columns: auto " + inputs.map((inp) => "repeat(" + inp.channels.length + ", 22px)").join(" ")}>
-            <span></span>
+            <span class="cmw-corner cmw-corner-narrow" style="grid-column: 1; grid-row: 1 / span 2"><span class="cmw-axis cmw-axis-in">Inputs <b>→</b></span><span class="cmw-axis cmw-axis-out">Outputs <b>→</b></span></span>
             {#each inputs as inp}
               <span class="cmw-in" class:cmw-in-local={inp.kind === "local"} style={"grid-column: span " + inp.channels.length + "; --c:" + cmColor(inp.k)}
                     use:OverlayMenuService.tooltip data-tooltip={inp.name + (inp.deviceName ? "\nOn the device: " + inp.deviceName : "") + "\n" + inp.channels.length + " ch" + (inp.blockSize > 1 ? ", routes in blocks of " + inp.blockSize : "") + (inp.reordering ? "" : ", keeps channel order") + (routable(cmOut, inp.id) ? "" : "\nNot routable to this sender")}>{inp.name}</span>
             {/each}
-            <span></span>
             {#each inputs as inp}
               {#each inp.channels as label, c}
                 <span class="cmw-num" use:OverlayMenuService.tooltip data-tooltip={label || ""}>{c + 1}</span>

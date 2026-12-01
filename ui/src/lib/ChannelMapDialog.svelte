@@ -120,12 +120,13 @@
       {#if outputs.length > 0 && inputs.length > 0}
         <div class="cmw-scroll">
           <div class="cmw-grid" style={"grid-template-columns: auto auto " + inputs.map((inp) => "repeat(" + inp.channels.length + ", 22px)").join(" ")}>
-            <span></span><span></span>
+            <!-- Signal flow as in the Crosspoint: sources (inputs) across the
+                 top, destinations (outputs) down the left. -->
+            <span class="cmw-corner" style="grid-column: 1 / span 2; grid-row: 1 / span 2"><span class="cmw-axis cmw-axis-in">Inputs <b>→</b></span><span class="cmw-axis cmw-axis-out">Outputs <b>→</b></span></span>
             {#each inputs as inp}
               <span class="cmw-in" class:cmw-in-local={inp.kind === "local"} style={"grid-column: span " + inp.channels.length + "; --c:" + cmColor(inp.k)}
                     use:OverlayMenuService.tooltip data-tooltip={inputTip(inp)}>{inp.name}</span>
             {/each}
-            <span></span><span></span>
             {#each inputs as inp}
               {#each inp.channels as label, c}
                 <span class="cmw-num" use:OverlayMenuService.tooltip data-tooltip={label || ""}>{c + 1}</span>

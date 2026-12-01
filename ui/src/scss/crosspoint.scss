@@ -2157,4 +2157,28 @@ html[data-theme="light"] .crosspoint {
     }
     .cmw-ch { opacity: 0.55; text-align: right; padding-right: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .cmw-sep { grid-column: 1 / -1; height: 1px; background-color: theme('colors.base-content / 10%'); margin: 2px 0; }
+    // Axis legend in the corner, as in the Crosspoint matrix: the sources
+    // (inputs) run along the top, the destinations (outputs) down the side.
+    .cmw-corner { position: relative; align-self: stretch; min-height: 60px; }
+    .cmw-corner-narrow { min-width: 92px; }
+    .cmw-axis {
+        position: absolute;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        white-space: nowrap;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: theme('colors.neutral-500');
+        pointer-events: none;
+        user-select: none;
+        b { font-size: 14px; line-height: 1; font-weight: 400; }
+    }
+    // Next to the channel numbers of the inputs.
+    .cmw-axis-in { right: 4px; bottom: 0; }
+    // A quarter turn clockwise, reading downwards along the outputs; `left`
+    // must cover the label's own height (the box swings out to the left).
+    .cmw-axis-out { left: 16px; top: 2px; transform-origin: left top; transform: rotate(90deg); }
 }
