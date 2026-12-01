@@ -44,14 +44,14 @@ test("ST 2022-7: per leg, '2 ×' when both carry the same", () => {
     assert.equal(v.label, "2 × 2.21 Gbit/s");
     assert.deepEqual(v.legs.map((x) => Math.round(x * 10) / 10), [2214.8, 2214.8]);
     assert.equal(v.streams, 3);
-    assert.equal(v.tooltip, "Sending, 3 active senders\nLeg 1: 2.21 Gbit/s\nLeg 2: 2.21 Gbit/s\nBoth networks: 4.43 Gbit/s\n1 counted at an estimated maximum");
+    assert.equal(v.tooltip, "Sending, 3 active senders\nLeg 1: 2.21 Gbit/s\nLeg 2: 2.21 Gbit/s\nBoth networks: 4.43 Gbit/s\n1 counted at an estimated maximum\nCalculated from the stream formats, not measured");
 });
 
 test("one leg, Mbit/s, '< 1'", () => {
     const s = b.emptySum();
     b.addStream(s, ok(3.0), [0]);
     assert.equal(b.bandwidthView(s, "rx").label, "3.0 Mbit/s");
-    assert.equal(b.bandwidthView(s, "rx").tooltip, "Receiving, 1 active receiver\nLeg 1: 3.0 Mbit/s");
+    assert.equal(b.bandwidthView(s, "rx").tooltip, "Receiving, 1 active receiver\nLeg 1: 3.0 Mbit/s\nCalculated from the stream formats, not measured");
     const t = b.emptySum();
     b.addStream(t, ok(0.3), [0]);
     assert.equal(b.bandwidthView(t, "tx").label, "< 1 Mbit/s");
@@ -75,7 +75,7 @@ test("unknown bitrates: '≥', named in the tooltip; nothing known: no view", ()
     b.addUnknown(s);
     const v = b.bandwidthView(s, "tx");
     assert.equal(v.label, "≥ 2.21 Gbit/s");
-    assert.match(v.tooltip, /^Sending, 3 active senders\nLeg 1: 2\.21 Gbit\/s\n2 with unknown bitrate, not counted$/);
+    assert.match(v.tooltip, /^Sending, 3 active senders\nLeg 1: 2\.21 Gbit\/s\n2 with unknown bitrate, not counted\nCalculated from the stream formats, not measured$/);
     const u = b.emptySum();
     b.addUnknown(u); b.addUnknown(u);
     assert.equal(b.bandwidthView(u, "rx"), null);

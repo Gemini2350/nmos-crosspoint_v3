@@ -7,6 +7,7 @@
     import { Icon, ExclamationTriangle, CheckCircle, Plus, Trash, ServerStack, ChevronRight } from "svelte-hero-icons";
     import HelpTip from "../lib/HelpTip.svelte";
     import Logo from "../lib/Logo.svelte";
+    import { bitrateTip } from "../lib/bitrate";
 
     interface VendorProfile {
       id: string;
@@ -1544,7 +1545,7 @@
                   <td class="vendor-mono">{r.primaryIp || "-"}</td>
                   <td class="vendor-mono">{r.secondaryIp || "-"}</td>
                   <td class="vendor-mono">{r.port || "-"}</td>
-                  <td class="vendor-mono">{renderBitrate(r.bitrate)}</td>
+                  <td class="vendor-mono" title={bitrateTip(r.bitrate, r.category)}>{renderBitrate(r.bitrate)}</td>
                   <td><span class="lease-date">{fmtDate(r.createdAt)}</span></td>
                   <td>
                     <button class="btn btn-ghost btn-xs lease-release-btn"

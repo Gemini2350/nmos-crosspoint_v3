@@ -13,6 +13,7 @@
     import { getSearchTokens, tokenSearch } from "../lib/functions";
     import OverlayMenuService from "../lib/OverlayMenu/OverlayMenuService";
     import Bandwidth from "../lib/Bandwidth.svelte";
+    import { bitrateTip } from "../lib/bitrate";
     import EventValue from "../lib/EventValue.svelte";
     import AudioMonitorPlayer from "../lib/AudioMonitor/AudioMonitorPlayer.svelte";
     import RenameDialog from "../lib/RenameDialog.svelte";
@@ -1254,7 +1255,7 @@
                         {#if flow.active && eventFlows[flow.id]}
                           <span class="det-media-bitrate">· <EventValue ev={eventFlows[flow.id]} /></span>
                         {:else if flow.active}
-                          <span class="det-media-bitrate">· {renderBitrate(flow.bitrate)}</span>
+                          <span class="det-media-bitrate" use:OverlayMenuService.tooltip data-tooltip={bitrateTip(flow.bitrate, flow.type)}>· {renderBitrate(flow.bitrate)}</span>
                         {:else}
                           <span class="det-media-inactive">· inactive</span>
                         {/if}
@@ -1425,7 +1426,7 @@
                         {#if recv.active && eventFlows[recv.id]}
                           <span class="det-media-bitrate">· <EventValue ev={eventFlows[recv.id]} /></span>
                         {:else if recv.active}
-                          <span class="det-media-bitrate">· {renderBitrate(recv.bitrate)}</span>
+                          <span class="det-media-bitrate" use:OverlayMenuService.tooltip data-tooltip={bitrateTip(recv.bitrate, recv.type)}>· {renderBitrate(recv.bitrate)}</span>
                         {:else}
                           <span class="det-media-inactive">· inactive</span>
                         {/if}
