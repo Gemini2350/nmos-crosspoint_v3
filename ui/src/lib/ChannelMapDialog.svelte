@@ -7,7 +7,7 @@
   // backend (is08.ts); the window follows the crosspoint state while open.
   import ServerConnector from "./ServerConnector/ServerConnectorService";
   import OverlayMenuService from "./OverlayMenu/OverlayMenuService";
-  import { cmColor, wantsOf, routable, cellClass, stagedCount, channelRowLabel } from "./channelMap";
+  import { cmColor, wantsOf, routable, cellClass, stagedCount, channelRowLabel, cmColumns, inputBands, outputHeading, startsRun } from "./channelMap";
   import type { Want } from "./channelMap";
 
   export let state:any = null;     // the "crosspoint" sync object
@@ -62,10 +62,8 @@
     return "IS-08 · " + outs.length + (outs.length === 1 ? " output" : " outputs") + (o ? " (" + o + ")" : "") +
       " · " + ins.length + (ins.length === 1 ? " input" : " inputs") + (i ? " (" + i + ")" : "");
   }
-  function kindText(o:any){
-    const n = o.channels.length + " ch";
-    return o.kind === "sender" ? "Sender · " + n : o.kind === "source" ? "Source · " + n : "Local output · " + n;
-  }
+  // The heading over each run of outputs says what they are.
+  function kindText(o:any){ return o.channels.length + " ch"; }
   function inputTip(inp:any){
     return inp.name + (inp.deviceName ? "\nOn the device: " + inp.deviceName : "") + "\n" + inp.channels.length + " ch" +
       (inp.kind === "local" ? ", local input" : "") + (inp.blockSize > 1 ? ", routes in blocks of " + inp.blockSize : "") +
@@ -119,20 +117,28 @@
 
       {#if outputs.length > 0 && inputs.length > 0}
         <div class="cmw-scroll">
-          <div class="cmw-grid" style={"grid-template-columns: auto auto " + inputs.map((inp) => "repeat(" + inp.channels.length + ", 22px)").join(" ")}>
+          <div class="cmw-grid" style={"grid-template-columns: " + cmColumns("auto auto", inputs)}>
             <!-- Signal flow as in the Crosspoint: sources (inputs) across the
                  top, destinations (outputs) down the left. -->
-            <span class="cmw-corner" style="grid-column: 1 / span 2; grid-row: 1 / span 2"><span class="cmw-axis cmw-axis-in">Inputs <b>→</b></span><span class="cmw-axis cmw-axis-out">Outputs <b>→</b></span></span>
-            {#each inputs as inp}
-              <span class="cmw-in" class:cmw-in-local={inp.kind === "local"} style={"grid-column: span " + inp.channels.length + "; --c:" + cmColor(inp.k)}
+            <span class="cmw-corner" style="grid-column: 1 / span 2; grid-row: 1 / span 3"><span class="cmw-axis cmw-axis-in">Inputs <b>→</b></span><span class="cmw-axis cmw-axis-out">Outputs <b>→</b></span></span>
+            {#each inputBands(inputs, 2) as b}
+              <span class="cmw-band" class:cmw-band-net={b.net} class:cmw-gap={b.gap} style={"grid-row: 1; grid-column: " + b.col + " / span " + b.span}
+                    use:OverlayMenuService.tooltip data-tooltip={b.tip}>{b.label}</span>
+            {/each}
+            {#each inputs as inp, ii}
+              <span class="cmw-in" class:cmw-in-local={inp.kind === "local"} class:cmw-gap={startsRun(inputs, ii)} style={"grid-row: 2; grid-column: span " + inp.channels.length + "; --c:" + cmColor(inp.k)}
                     use:OverlayMenuService.tooltip data-tooltip={inputTip(inp)}>{inp.name}</span>
             {/each}
-            {#each inputs as inp}
+            {#each inputs as inp, ii}
               {#each inp.channels as label, c}
-                <span class="cmw-num" use:OverlayMenuService.tooltip data-tooltip={label || ""}>{c + 1}</span>
+                <span class="cmw-num" class:cmw-gap={c === 0 && startsRun(inputs, ii)} style="grid-row: 3" use:OverlayMenuService.tooltip data-tooltip={label || ""}>{c + 1}</span>
               {/each}
             {/each}
-            {#each outputs as o (o.id)}
+            {#each outputs as o, oi (o.id)}
+              {@const head = outputHeading(outputs, oi)}
+              {#if head}
+                <span class="cmw-oband" class:cmw-band-net={head.net} use:OverlayMenuService.tooltip data-tooltip={head.tip}>{head.label}</span>
+              {/if}
               <span class="cmw-sep"></span>
               {#each o.channels as och, row}
                 {#if row === 0}
@@ -140,9 +146,9 @@
                         use:OverlayMenuService.tooltip data-tooltip={o.name + (o.deviceName ? "\nOn the device: " + o.deviceName : "") + (o.mayMute ? "" : "\nNo silent channels")}>{o.name}<small>{kindText(o)}</small></span>
                 {/if}
                 <span class="cmw-ch" use:OverlayMenuService.tooltip data-tooltip={och.label || ""}>{channelRowLabel(och.label, row)}</span>
-                {#each inputs as inp}
+                {#each inputs as inp, ii}
                   {#each inp.channels as label, c}
-                    <button class={cellClass(o, wanted[o.id]?.[row], active[o.id]?.[row], inp.id, c + 1)} style={"--c:" + cmColor(inp.k)}
+                    <button class={cellClass(o, wanted[o.id]?.[row], active[o.id]?.[row], inp.id, c + 1) + (c === 0 && startsRun(inputs, ii) ? " cmw-gap" : "")} style={"--c:" + cmColor(inp.k)}
                             disabled={!routable(o, inp.id)} aria-label={o.name + " channel " + (row + 1) + " from " + inp.name + " " + (c + 1)}
                             on:click={()=>pick(o, row, inp.id, c + 1)}></button>
                   {/each}

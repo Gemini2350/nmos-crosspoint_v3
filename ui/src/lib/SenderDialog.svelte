@@ -12,7 +12,7 @@
   import Bcp008Panel from "./Bcp008Panel.svelte";
   import { monitorStateName, monitorClassVal } from "./bcp008";
   import { copyText, downloadText, fileSafe } from "./clipboard";
-  import { cmColor, wantsOf, routable, cellClass, stagedCount, channelRowLabel } from "./channelMap";
+  import { cmColor, wantsOf, routable, cellClass, stagedCount, channelRowLabel, cmColumns, inputBands, startsRun } from "./channelMap";
   import type { Want } from "./channelMap";
 
   export let state:any = null;          // the "crosspoint" sync object
@@ -316,22 +316,26 @@
         <div class="sd-cm-scroll">
           <!-- The same grid as the Channel Map window: inputs labelled
                vertically, most are one or two channels wide. -->
-          <div class="cmw-grid" style={"grid-template-columns: auto " + inputs.map((inp) => "repeat(" + inp.channels.length + ", 22px)").join(" ")}>
-            <span class="cmw-corner cmw-corner-narrow" style="grid-column: 1; grid-row: 1 / span 2"><span class="cmw-axis cmw-axis-in">Inputs <b>→</b></span><span class="cmw-axis cmw-axis-out">Outputs <b>→</b></span></span>
-            {#each inputs as inp}
-              <span class="cmw-in" class:cmw-in-local={inp.kind === "local"} style={"grid-column: span " + inp.channels.length + "; --c:" + cmColor(inp.k)}
+          <div class="cmw-grid" style={"grid-template-columns: " + cmColumns("auto", inputs)}>
+            <span class="cmw-corner cmw-corner-narrow" style="grid-column: 1; grid-row: 1 / span 3"><span class="cmw-axis cmw-axis-in">Inputs <b>→</b></span><span class="cmw-axis cmw-axis-out">Outputs <b>→</b></span></span>
+            {#each inputBands(inputs, 1) as b}
+              <span class="cmw-band" class:cmw-band-net={b.net} class:cmw-gap={b.gap} style={"grid-row: 1; grid-column: " + b.col + " / span " + b.span}
+                    use:OverlayMenuService.tooltip data-tooltip={b.tip}>{b.label}</span>
+            {/each}
+            {#each inputs as inp, ii}
+              <span class="cmw-in" class:cmw-in-local={inp.kind === "local"} class:cmw-gap={startsRun(inputs, ii)} style={"grid-row: 2; grid-column: span " + inp.channels.length + "; --c:" + cmColor(inp.k)}
                     use:OverlayMenuService.tooltip data-tooltip={inp.name + (inp.deviceName ? "\nOn the device: " + inp.deviceName : "") + "\n" + inp.channels.length + " ch" + (inp.blockSize > 1 ? ", routes in blocks of " + inp.blockSize : "") + (inp.reordering ? "" : ", keeps channel order") + (routable(cmOut, inp.id) ? "" : "\nNot routable to this sender")}>{inp.name}</span>
             {/each}
-            {#each inputs as inp}
+            {#each inputs as inp, ii}
               {#each inp.channels as label, c}
-                <span class="cmw-num" use:OverlayMenuService.tooltip data-tooltip={label || ""}>{c + 1}</span>
+                <span class="cmw-num" class:cmw-gap={c === 0 && startsRun(inputs, ii)} style="grid-row: 3" use:OverlayMenuService.tooltip data-tooltip={label || ""}>{c + 1}</span>
               {/each}
             {/each}
             {#each cmOut.channels as och, row}
               <span class="cmw-ch" use:OverlayMenuService.tooltip data-tooltip={och.label || ""}>{channelRowLabel(och.label, row)}</span>
-              {#each inputs as inp}
+              {#each inputs as inp, ii}
                 {#each inp.channels as label, c}
-                  <button class={cellClass(cmOut, wanted[row], activeMap[row], inp.id, c + 1)} style={"--c:" + cmColor(inp.k)}
+                  <button class={cellClass(cmOut, wanted[row], activeMap[row], inp.id, c + 1) + (c === 0 && startsRun(inputs, ii) ? " cmw-gap" : "")} style={"--c:" + cmColor(inp.k)}
                           disabled={!routable(cmOut, inp.id)} aria-label={"Channel " + (row + 1) + " from " + inp.name + " " + (c + 1)}
                           on:click={()=>pick(row, inp.id, c + 1)}></button>
                 {/each}

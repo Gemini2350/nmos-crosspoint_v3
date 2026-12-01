@@ -2157,6 +2157,41 @@ html[data-theme="light"] .crosspoint {
     }
     .cmw-ch { opacity: 0.55; text-align: right; padding-right: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .cmw-sep { grid-column: 1 / -1; height: 1px; background-color: theme('colors.base-content / 10%'); margin: 2px 0; }
+    // What the inputs and outputs are (channelMap.ts KIND_GROUPS): a band
+    // over each run of inputs, a heading over each run of outputs; the
+    // network ones (receivers, senders) in blue, physical / local ones grey.
+    // A later run of inputs starts after a gap: its first column is wider
+    // (CM_GAP) and what sits in it keeps to the right.
+    .cmw-band, .cmw-oband {
+        font-size: 10.5px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: theme('colors.neutral-500');
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        &.cmw-band-net { color: theme('colors.sky.400'); }
+    }
+    .cmw-band {
+        align-self: end;
+        position: relative;
+        padding: 0 4px 7px;
+        margin-bottom: 2px;
+        // A bracket opening down over the band's columns.
+        &::after {
+            content: "";
+            position: absolute;
+            left: 0; right: 0; bottom: 0;
+            height: 5px;
+            border: 1.5px solid currentColor;
+            border-bottom: none;
+            border-radius: 3px 3px 0 0;
+            opacity: 0.7;
+        }
+    }
+    .cmw-oband { grid-column: 1 / -1; padding: 10px 0 1px; }
+    .cmw-gap { margin-left: 10px; }
     // Axis legend in the corner, as in the Crosspoint matrix: the sources
     // (inputs) run along the top, the destinations (outputs) down the side.
     .cmw-corner { position: relative; align-self: stretch; min-height: 60px; }
@@ -2182,3 +2217,5 @@ html[data-theme="light"] .crosspoint {
     // must cover the label's own height (the box swings out to the left).
     .cmw-axis-out { left: 16px; top: 2px; transform-origin: left top; transform: rotate(90deg); }
 }
+
+html[data-theme="light"] .cmw-grid .cmw-band-net { color: theme('colors.sky.600'); }

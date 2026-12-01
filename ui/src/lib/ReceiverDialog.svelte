@@ -10,7 +10,7 @@
   import Bcp008Panel from "./Bcp008Panel.svelte";
   import { monitorStateName, monitorClassVal } from "./bcp008";
   import { copyText, downloadText, fileSafe } from "./clipboard";
-  import { cmColor, wantsOf, routable, cellClassFromInput, stagedCount, channelRowLabel } from "./channelMap";
+  import { cmColor, wantsOf, routable, cellClassFromInput, stagedCount, channelRowLabel, outputHeading } from "./channelMap";
   import type { Want } from "./channelMap";
 
   export let state:any = null;          // the "crosspoint" sync object
@@ -173,10 +173,8 @@
     dialog.close();
     onOpenMap(id);
   }
-  function outputKind(o:any){
-    const n = o.channels.length + " ch";
-    return o.kind === "sender" ? "Sender · " + n : o.kind === "source" ? "Source · " + n : "Local output · " + n;
-  }
+  // The heading over each run of outputs says what they are.
+  function outputKind(o:any){ return o.channels.length + " ch"; }
 </script>
 
 <dialog bind:this={dialog} class="modal" on:close={onClose}>
@@ -243,7 +241,11 @@
                 <span class="cmw-num" use:OverlayMenuService.tooltip data-tooltip={label || ""}>{c + 1}</span>
               {/each}
             {/each}
-            {#each outputs as o (o.id)}
+            {#each outputs as o, oi (o.id)}
+              {@const head = outputHeading(outputs, oi)}
+              {#if head}
+                <span class="cmw-oband" class:cmw-band-net={head.net} use:OverlayMenuService.tooltip data-tooltip={head.tip}>{head.label}</span>
+              {/if}
               <span class="cmw-sep"></span>
               {#each o.channels as och, n}
                 {#if n === 0}
