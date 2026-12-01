@@ -44,7 +44,7 @@ test("ST 2022-7: per leg, '2 ×' when both carry the same", () => {
     assert.equal(v.label, "2 × 2.21 Gbit/s");
     assert.deepEqual(v.legs.map((x) => Math.round(x * 10) / 10), [2214.8, 2214.8]);
     assert.equal(v.streams, 3);
-    assert.equal(v.tooltip, "Sending, 3 active senders\nLeg 1: 2.21 Gbit/s\nLeg 2: 2.21 Gbit/s\nBoth networks: 4.43 Gbit/s\n1 counted at an estimated maximum\nCalculated from the stream formats, not measured");
+    assert.equal(v.tooltip, "Sending, 3 active senders\nLeg 1: 2.21 Gbit/s\nLeg 2: 2.21 Gbit/s\n1 counted at an estimated maximum\nCalculated from the stream formats, not measured");
 });
 
 test("one leg, Mbit/s, '< 1'", () => {

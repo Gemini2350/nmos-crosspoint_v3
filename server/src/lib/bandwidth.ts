@@ -140,8 +140,6 @@ export function bandwidthView(sum: BandwidthSum, dir: "tx" | "rx"): BandwidthVie
     const lines: string[] = [];
     lines.push((dir === "tx" ? "Sending" : "Receiving") + ", " + sum.streams + " " + what + (sum.streams === 1 ? "" : "s"));
     legs.forEach((v, i) => lines.push("Leg " + (i + 1) + ": " + formatRate(v)));
-    if (legs.length === 2) lines.push("Both networks: " + formatRate(legs[0] + legs[1]));
-    if (legs.length > 2) lines.push("All networks: " + formatRate(legs.reduce((a, b) => a + b, 0)));
     if (sum.unknown > 0) lines.push(sum.unknown + " with unknown bitrate, not counted");
     if (sum.estimated > 0) lines.push(sum.estimated + " counted at an estimated maximum");
     lines.push("Calculated from the stream formats, not measured");
