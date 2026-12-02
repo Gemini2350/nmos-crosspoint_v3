@@ -237,30 +237,24 @@ $cp-border: 1px solid transparent;
             }
         }
 
-        // Hierarchy without any tinted surfaces: the top entry of a block —
-        // a node strip, or a device that is its own node — is simply set in
-        // bolder type, everything nested under it keeps the normal weight and
-        // is stepped in. No grey blocks, in the label column or the matrix.
+        // The top entry of a block — a node strip, or a device that is its
+        // own node — is set in bolder type, everything nested under it keeps
+        // the normal weight and is stepped in. Grey backing only behind the
+        // names (--cp-node-bg, --cp-dev-bg), never in the matrix.
         // The strip carries a rename pencil (it renames the NMOS node, not a
         // device) — hiding/disconnecting only makes sense per device.
         // Three levels, three steps of type: the node is the biggest and
         // boldest, the device sits between, the flows are smallest and
-        // quietest. Size AND contrast decrease together — the hierarchy is
-        // readable without a single line, box or tint.
+        // quietest. Size AND contrast decrease together.
         .cp-top {
             .cp-label {
-                // Not shouting in bold — a calm weight on a faintly grey
-                // backing. base-200 is opaque on purpose: these cells are
-                // sticky, and anything translucent lets the rows underneath
-                // shine through while scrolling.
+                // A calm weight on a grey backing. Opaque on purpose: these
+                // cells are sticky, and anything translucent lets the rows
+                // underneath shine through while scrolling.
                 font-weight: 600;
                 font-size: 15px;
                 letter-spacing: 0.02em;
-                // An explicit tone for the dark design: base-200 and base-300
-                // both sit so close to the page there that the backing was
-                // simply not visible. The light design keeps base-200 (see its
-                // own block below), where the same step would be too loud.
-                background-color: #272e37;
+                background-color: var(--cp-node-bg);
             }
             .cp-expand svg { stroke-width: 2.4; }
         }
@@ -744,7 +738,10 @@ $cp-border: 1px solid transparent;
         // happened: only the light theme had a rule this specific).
         tbody tr.cp-top td.cp-line-stick .cp-label,
         thead th.cp-top .cp-label {
-            background-color: #272e37;
+            background-color: var(--cp-node-bg);
+        }
+        tbody tr.cp-device:not(.cp-top) td.cp-line-stick .cp-label {
+            background-color: var(--cp-dev-bg);
         }
 
         // A breath between node groups: 3px on the row that opens a group and
@@ -754,6 +751,62 @@ $cp-border: 1px solid transparent;
         tbody + tbody tr:first-child td.cp-line-stick { padding-top: 1px; }
         thead th.cp-device.cp-top { padding-left: 3px; }
         thead th.cp-corner + th.cp-device.cp-top { padding-left: 0px; }
+
+        // ----- What belongs together -----
+        // A stronger line where a node (or a device that is its own node)
+        // begins, through names and matrix, on both axes.
+        --cp-block: rgba(255,255,255,0.30);
+        --cp-tree: rgba(255,255,255,0.34);
+        // Three steps of backing: node, device, and the page for the flows.
+        --cp-node-bg: #3a4450;
+        --cp-dev-bg: #29313a;
+        tbody + tbody tr:first-child td { box-shadow: inset 0 1px 0 0 var(--cp-block); }
+        tbody + tbody tr:first-child td.cp-line-stick::after {
+            content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px;
+            background-color: var(--cp-block); z-index: 3; pointer-events: none;
+        }
+        tbody td.cp-colstart { box-shadow: inset 1px 0 0 0 var(--cp-block); }
+        tbody + tbody tr:first-child td.cp-colstart { box-shadow: inset 1px 1px 0 0 var(--cp-block); }
+        thead th.cp-device.cp-top::after {
+            content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 1px;
+            background-color: var(--cp-block); z-index: 3; pointer-events: none;
+        }
+
+        // A line from a node's chevron down to its last row, and one from a
+        // device inside it to the last of its flows; each ends in a foot.
+        tbody tr:not(:first-child) td.cp-line-stick::before,
+        tbody tr.cp-grp.cp-flow td.cp-line-stick::after {
+            content: ""; position: absolute; top: 0; bottom: 0; left: 15px; width: 7px;
+            border: 0 solid var(--cp-tree); border-left-width: 1px;
+            z-index: 3; pointer-events: none; box-sizing: border-box;
+        }
+        tbody tr.cp-grp.cp-flow td.cp-line-stick::after { left: 15px + $cp-indent; }
+        tbody tr:not(:first-child):last-child td.cp-line-stick::before,
+        tbody tr.cp-grp.cp-flow:last-child td.cp-line-stick::after,
+        tbody tr.cp-grp.cp-flow:has(+ tr.cp-device) td.cp-line-stick::after {
+            bottom: 50%; border-bottom-width: 1px;
+        }
+        // The same on the sender axis, a quarter turn on.
+        thead th.cp-flow::before, thead th.cp-device:not(.cp-top)::before,
+        thead th.cp-flow.cp-grp::after {
+            content: ""; position: absolute; left: 0; right: 0; top: 15px; height: 7px;
+            border: 0 solid var(--cp-tree); border-top-width: 1px;
+            z-index: 3; pointer-events: none; box-sizing: border-box;
+        }
+        thead th.cp-flow.cp-grp::after { top: 15px + $cp-indent; }
+        thead th.cp-flow:last-child::before, thead th.cp-device:not(.cp-top):last-child::before,
+        thead th.cp-flow:has(+ th.cp-top)::before, thead th.cp-device:not(.cp-top):has(+ th.cp-top)::before,
+        thead th.cp-flow.cp-grp:last-child::after, thead th.cp-flow.cp-grp:has(+ th.cp-device)::after {
+            right: 50%; border-right-width: 1px;
+        }
+
+        // Pointing at a cell lights up the device and the node of both names
+        // the crosshair leads to (markOwners). A tint over the label's own
+        // opaque backing, so nothing scrolls through.
+        [data-owner] .cp-label {
+            opacity: 1 !important;
+            background-image: linear-gradient(theme('colors.base-content / 20%'), theme('colors.base-content / 20%'));
+        }
 
         // Switched off steps back further: the name of a flow that is not
         // running goes from 0.66 to 0.5, so a glance over a column separates
@@ -842,7 +895,7 @@ $cp-border: 1px solid transparent;
             pointer-events: none;
             opacity: 0;
             z-index: 13;
-            background-color: theme('colors.base-200');
+            background-color: var(--cp-node-bg);
             color: theme('colors.base-content');
             font-weight: 600;
             font-size: 15px;
@@ -852,10 +905,10 @@ $cp-border: 1px solid transparent;
             white-space: nowrap;
             will-change: transform;
         }
-        // Second level: the device inside the pinned node. Page colour and
+        // Second level: the device inside the pinned node. Device grey and
         // normal weight, stepped in — exactly the row it stands in for.
         .cp-pin-row2, .cp-pin-col2 {
-            background-color: $cp-color-page;
+            background-color: var(--cp-dev-bg);
             font-weight: 400;
             font-size: 14.5px;
             opacity: 0;
@@ -1176,13 +1229,14 @@ $cp-border: 1px solid transparent;
                     max-width: $cp-sizePP;
                     padding-left: 0px;
                     padding-right: 0px;
+                    &.cp-device:not(.cp-top) .cp-label { background-color: var(--cp-dev-bg); }
                     &.cp-top .cp-label {
                         // Set HERE, inside the header block: a flat
                         // `thead th.cp-top .cp-label` rule ties on specificity
                         // with the page-colour rule below and loses on source
                         // order — which is why the sender node columns stayed
                         // uncoloured while the receiver rows went grey.
-                        background-color: #272e37;
+                        background-color: var(--cp-node-bg);
                     }
                     .cp-label {
                         background-color: $cp-color-page;
@@ -1674,18 +1728,21 @@ html[data-theme="light"] {
             }
 
             // Page colour behind every label so the -32px overhang covers
-            // cleanly; the top level keeps its faint grey.
+            // cleanly; nodes and devices have their own grey.
             tbody tr td.cp-line-stick .cp-label,
             thead th .cp-label {
                 background-color: theme('colors.base-100');
             }
             tbody tr.cp-top td.cp-line-stick .cp-label,
             thead th.cp-top .cp-label {
-                background-color: theme('colors.base-200');
+                background-color: var(--cp-node-bg);
+            }
+            tbody tr.cp-device:not(.cp-top) td.cp-line-stick .cp-label,
+            thead th.cp-device:not(.cp-top) .cp-label {
+                background-color: var(--cp-dev-bg);
             }
             .cp-pin-row, .cp-pin-row2 { border-bottom-color: $cp-color-gridline-light; }
             .cp-pin-col, .cp-pin-col2 { border-right-color: $cp-color-gridline-light; }
-            .cp-pin-row2, .cp-pin-col2 { background-color: theme('colors.base-100'); }
             tbody td.cp-line-stick .cp-label { box-shadow: inset 0 -1px 0 0 $cp-color-gridline-light; }
             thead th.cp-device .cp-label, thead th.cp-flow .cp-label {
                 box-shadow: inset -1px 0 0 0 $cp-color-gridline-light;
@@ -2268,4 +2325,5 @@ html[data-theme="light"] .crosspoint {
     .cmw-axis-out { left: 16px; top: 2px; transform-origin: left top; transform: rotate(90deg); }
 }
 
+html[data-theme="light"] .crosspoint .cp-container { --cp-block: rgba(0,0,0,0.30); --cp-tree: rgba(0,0,0,0.32); --cp-node-bg: #d9dbde; --cp-dev-bg: #eeeff0; }
 html[data-theme="light"] .cmw-grid .cmw-band-net { color: theme('colors.sky.600'); }

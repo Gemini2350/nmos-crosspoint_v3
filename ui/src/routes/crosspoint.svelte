@@ -791,6 +791,8 @@
     // large matrices. pointer-events are disabled during the scroll and
     // restored 150ms after the last scroll event.
     let isScrolling = false;
+    // The columns a node (or a device that is its own node) starts with.
+    $: senderTops = new Set(senderGroups.map((g:any)=>g.devices[0]?.id));
     let crossRowEl:any = null;
     let crossColEl:any = null;
     let crossFrame:any = null;
@@ -827,10 +829,38 @@
           crossColEl.style.height    = tr.height + "px";
           crossRowEl.style.opacity = "1";
           crossColEl.style.opacity = "1";
+          markOwners(cell, table);
         }catch(err){ hideCrosshair(); }
       });
     }
+
+    /** The crosshair leads to the sender's and the receiver's name; this
+     *  lights up the device and the node those belong to. An attribute on
+     *  the headings, not state, for the same reason as the strips. */
+    let ownerEls:any[] = [];
+    function markOwners(cell:any, table:any){
+      let next:any[] = [];
+      const row = cell ? cell.parentElement : null;
+      if(row && row.parentElement && row.parentElement.tagName === "TBODY"){
+        next.push(row.parentElement.rows[0].cells[0]);
+        let r:any = row;
+        while(r && !r.classList.contains("cp-device")){ r = r.previousElementSibling; }
+        if(r){ next.push(r.cells[0]); }
+      }
+      if(cell && table && !cell.classList.contains("cp-line-stick") && !cell.classList.contains("cp-corner")){
+        let th:any = table.tHead.rows[0].cells[cell.cellIndex], dev = false;
+        while(th && !th.classList.contains("cp-corner")){
+          if(!dev && th.classList.contains("cp-device")){ next.push(th); dev = true; }
+          if(th.classList.contains("cp-top")){ next.push(th); break; }
+          th = th.previousElementSibling;
+        }
+      }
+      ownerEls.forEach((el)=>{ if(!next.includes(el)){ el.removeAttribute("data-owner"); } });
+      next.forEach((el)=>{ if(!el.hasAttribute("data-owner")){ el.setAttribute("data-owner", ""); } });
+      ownerEls = next;
+    }
     function hideCrosshair(){
+      markOwners(null, null);
       if(crossRowEl) crossRowEl.style.opacity = "0";
       if(crossColEl) crossColEl.style.opacity = "0";
     }
@@ -1575,10 +1605,16 @@
     // lists); a cell render is then a single Map lookup.
     let cellClassFlow: Map<string,string> = new Map();
     let cellClassDevice: Map<string,string> = new Map();
+    // One side folded, the other open: "<device>|<receiver>" and
+    // "<sender>|<device>". `cellTipMixed` names the connections behind it.
+    let cellClassMixed: Map<string,string> = new Map();
+    let cellTipMixed: Map<string,string> = new Map();
 
     function rebuildCellIndex(){
       cellClassFlow = new Map();
       cellClassDevice = new Map();
+      cellClassMixed = new Map();
+      cellTipMixed = new Map();
 
       // flowId → {flow, dev} for both directions.
       const senderByFlowId: Map<string,{flow:any,dev:any}> = new Map();
@@ -1600,7 +1636,9 @@
       // EVERY active connection between the two devices is staged for
       // disconnect; health = solid fill in the WORST status of any
       // connection between the two devices (red beats orange beats green).
-      const devAgg: Map<string,{anyUnstaged:boolean,sawPrepared:boolean,sawWorking:boolean,healths:number[],sawUnmon:boolean}> = new Map();
+      type CellAgg = {anyUnstaged:boolean,sawPrepared:boolean,sawWorking:boolean,healths:number[],sawUnmon:boolean,names:string[]};
+      const devAgg: Map<string,CellAgg> = new Map();
+      const mixAgg: Map<string,CellAgg> = new Map();
 
       // 1) ACTIVE connections — walk the receivers once.
       for(const [rid, rE] of receiverByFlowId){
@@ -1621,16 +1659,19 @@
         else if(unmon){ cls += " cp-health-none"; }
         cellClassFlow.set(cf + "|" + rid, cls);
 
-        const k = sE.dev.id + "|" + rE.dev.id;
-        let a = devAgg.get(k);
-        if(!a){ a = {anyUnstaged:false, sawPrepared:false, sawWorking:false, healths:[], sawUnmon:false}; devAgg.set(k, a); }
-        a.healths.push(h);
-        if(unmon){ a.sawUnmon = true; }
-        if(discPrepared.has(rid)){ a.sawPrepared = true; }
-        else if(discWorking.has(rid)){ a.sawWorking = true; }
-        else { a.anyUnstaged = true; }
+        const name = (sE.flow.alias || sE.flow.name) + " → " + (rE.flow.alias || rE.flow.name);
+        for(const [agg, k] of [[devAgg, sE.dev.id + "|" + rE.dev.id], [mixAgg, sE.dev.id + "|" + rid], [mixAgg, cf + "|" + rE.dev.id]] as [Map<string,CellAgg>, string][]){
+          let a = agg.get(k);
+          if(!a){ a = {anyUnstaged:false, sawPrepared:false, sawWorking:false, healths:[], sawUnmon:false, names:[]}; agg.set(k, a); }
+          a.healths.push(h);
+          a.names.push(name);
+          if(unmon){ a.sawUnmon = true; }
+          if(discPrepared.has(rid)){ a.sawPrepared = true; }
+          else if(discWorking.has(rid)){ a.sawWorking = true; }
+          else { a.anyUnstaged = true; }
+        }
       }
-      for(const [k, a] of devAgg){
+      const aggClass = (a:CellAgg):string=>{
         let cls = "active";
         if(!a.anyUnstaged && (a.sawPrepared || a.sawWorking)){
           cls += a.sawPrepared ? " cp-disc-prepared" : " cp-disc-working";
@@ -1642,7 +1683,13 @@
         const worst = a.healths.length ? Math.max(...a.healths) : 0;
         if(worst >= 2){ cls += (worst === 3 ? " cp-health-err" : " cp-health-warn"); }
         else if(a.sawUnmon){ cls += " cp-health-none"; }
-        cellClassDevice.set(k, cls);
+        return cls;
+      };
+      for(const [k, a] of devAgg){ cellClassDevice.set(k, aggClass(a)); }
+      for(const [k, a] of mixAgg){
+        cellClassMixed.set(k, aggClass(a));
+        const more = a.names.length - 8;
+        cellTipMixed.set(k, a.names.slice(0, 8).join("\n") + (more > 0 ? "\n+" + more + " more" : "") + "\nClick to expand");
       }
 
       // 2..4) Staging overlays in ASCENDING priority (each overwrites the
@@ -1655,14 +1702,22 @@
         if(c.src && c.dst){
           cellClassFlow.set(c.src.id + "|" + c.dst.id, "working");
           const sE = senderByFlowId.get(c.src.id), rE = receiverByFlowId.get(c.dst.id);
-          if(sE && rE){ cellClassDevice.set(sE.dev.id + "|" + rE.dev.id, "working"); }
+          if(sE && rE){
+            cellClassDevice.set(sE.dev.id + "|" + rE.dev.id, "working");
+            cellClassMixed.set(sE.dev.id + "|" + c.dst.id, "working");
+            cellClassMixed.set(c.src.id + "|" + rE.dev.id, "working");
+          }
         }
       }
       for(const c of preparedConnectList){
         if(c.src && c.dst){
           cellClassFlow.set(c.src.id + "|" + c.dst.id, "prepared");
           const sE = senderByFlowId.get(c.src.id), rE = receiverByFlowId.get(c.dst.id);
-          if(sE && rE){ cellClassDevice.set(sE.dev.id + "|" + rE.dev.id, "prepared"); }
+          if(sE && rE){
+            cellClassDevice.set(sE.dev.id + "|" + rE.dev.id, "prepared");
+            cellClassMixed.set(sE.dev.id + "|" + c.dst.id, "prepared");
+            cellClassMixed.set(c.src.id + "|" + rE.dev.id, "prepared");
+          }
         }
       }
     }
@@ -1670,7 +1725,20 @@
     function getConnectClass(srcDev:any,src:any,dstDev:any, dst:any){
       if(src && dst){ return cellClassFlow.get(src.id + "|" + dst.id) || ""; }
       if(!src && !dst){ return cellClassDevice.get(srcDev.id + "|" + dstDev.id) || ""; }
-      return "";
+      // Mixed: only while the device side is folded. Open, the exact point
+      // is in view and a second one for it would only add noise.
+      if(dst){ return isSenderExpanded(srcDev.id) ? "" : (cellClassMixed.get(srcDev.id + "|" + dst.id) || ""); }
+      return isReceiverExpanded(dstDev.id) ? "" : (cellClassMixed.get(src.id + "|" + dstDev.id) || "");
+    }
+
+    /** A running connection whose other end is folded away. The click opens
+     *  that end instead of switching: the matcher would take the lowest
+     *  fitting sender, not necessarily the connected one. */
+    function isFoldedPoint(cls:string):boolean{ return cls.startsWith("active"); }
+    function unfoldCell(srcDev:any, src:any, dstDev:any, dst:any){
+      clearDeviceConnectionPreview();
+      if(!src){ srcDev.isNode ? toggleExpandNode("senders", srcDev.nodeKey) : toggleExpandSender(srcDev.id); }
+      if(!dst){ dstDev.isNode ? toggleExpandNode("receivers", dstDev.nodeKey) : toggleExpandReceiver(dstDev.id); }
     }
 
     function gotoLog(log:string){
@@ -2098,9 +2166,9 @@
 
                   {#each senders as sourceDev}
                       {#if cellRefused(sourceDev, null, dev, null) && !getConnectClass(sourceDev, null, dev, null)}
-                      <td class="cp-connect-mismatch"><div></div></td>
+                      <td class="cp-connect-mismatch" class:cp-colstart={senderTops.has(sourceDev.id)}><div></div></td>
                       {:else}
-                      <td class="cp-connect-device" class:cp-connect-expand={!!(sourceDev.isNode || dev.isNode)}><div><span class="{ getConnectClass(sourceDev, null, dev, null)}"
+                      <td class="cp-connect-device" class:cp-connect-expand={!!(sourceDev.isNode || dev.isNode)} class:cp-colstart={senderTops.has(sourceDev.id)}><div><span class="{ getConnectClass(sourceDev, null, dev, null)}"
                                   on:click={()=>connect( sourceDev, null, dev, null)}
                                   on:mouseover={()=>getDeviceConnectionPreview(sourceDev, null, dev, null)} 
                                   on:mouseleave={()=>clearDeviceConnectionPreview()} ></span></div></td>
@@ -2109,10 +2177,15 @@
                         {#each flowTypes as type}
                           {#if type !== "audiochannel" }
                             {#each sourceDev.senders[type] as sourceFlow}
-                              {#if cellRefused(sourceDev, sourceFlow, dev, null)}
+                              {@const mix = getConnectClass(sourceDev, sourceFlow, dev, null)}
+                              {#if isFoldedPoint(mix)}
+                              <td class="cp-connect-device cp-connect-expand"><div><span class={mix}
+                                    use:OverlayMenuService.tooltip data-tooltip={cellTipMixed.get(sourceFlow.id + "|" + dev.id) || ""}
+                                    on:click={()=>unfoldCell(sourceDev, sourceFlow, dev, null)}></span></div></td>
+                              {:else if cellRefused(sourceDev, sourceFlow, dev, null)}
                               <td class="cp-connect-mismatch"><div></div></td>
                               {:else}
-                              <td class="cp-connect-device" class:cp-connect-expand={!!(dev.isNode)}><div><span 
+                              <td class="cp-connect-device" class:cp-connect-expand={!!(dev.isNode)}><div><span class={mix}
                                     on:click={()=>connect( sourceDev, sourceFlow, dev, null)}
                                     on:mouseover={()=>getDeviceConnectionPreview(sourceDev, sourceFlow, dev, null)}
                                     on:mouseleave={()=>clearDeviceConnectionPreview()}></span></div></td>
@@ -2150,10 +2223,15 @@
 
 
                       {#each senders as sourceDev}
-                      {#if cellRefused(sourceDev, null, dev, flow)}
-                      <td class="cp-connect-mismatch"><div></div></td>
+                      {@const mix = getConnectClass(sourceDev, null, dev, flow)}
+                      {#if isFoldedPoint(mix)}
+                      <td class="cp-connect-device cp-connect-expand" class:cp-colstart={senderTops.has(sourceDev.id)}><div><span class={mix}
+                              use:OverlayMenuService.tooltip data-tooltip={cellTipMixed.get(sourceDev.id + "|" + flow.id) || ""}
+                              on:click={()=>unfoldCell(sourceDev, null, dev, flow)}></span></div></td>
+                      {:else if cellRefused(sourceDev, null, dev, flow)}
+                      <td class="cp-connect-mismatch" class:cp-colstart={senderTops.has(sourceDev.id)}><div></div></td>
                       {:else}
-                      <td class="cp-connect-device" class:cp-connect-expand={!!(sourceDev.isNode)}><div><span 
+                      <td class="cp-connect-device" class:cp-connect-expand={!!(sourceDev.isNode)} class:cp-colstart={senderTops.has(sourceDev.id)}><div><span class={mix}
                               on:click={()=>connect( sourceDev, null, dev, flow) } 
                               on:mouseover={()=>getDeviceConnectionPreview(sourceDev, null, dev, flow) } 
                               on:mouseleave={()=>clearDeviceConnectionPreview()} ></span></div></td>
