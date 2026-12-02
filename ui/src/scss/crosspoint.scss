@@ -752,53 +752,9 @@ $cp-border: 1px solid transparent;
         thead th.cp-device.cp-top { padding-left: 3px; }
         thead th.cp-corner + th.cp-device.cp-top { padding-left: 0px; }
 
-        // ----- What belongs together -----
-        // A stronger line where a node (or a device that is its own node)
-        // begins, through names and matrix, on both axes.
-        --cp-block: rgba(255,255,255,0.30);
-        --cp-tree: rgba(255,255,255,0.34);
         // Three steps of backing: node, device, and the page for the flows.
         --cp-node-bg: #3a4450;
         --cp-dev-bg: #29313a;
-        tbody + tbody tr:first-child td { box-shadow: inset 0 1px 0 0 var(--cp-block); }
-        tbody + tbody tr:first-child td.cp-line-stick::after {
-            content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px;
-            background-color: var(--cp-block); z-index: 3; pointer-events: none;
-        }
-        tbody td.cp-colstart { box-shadow: inset 1px 0 0 0 var(--cp-block); }
-        tbody + tbody tr:first-child td.cp-colstart { box-shadow: inset 1px 1px 0 0 var(--cp-block); }
-        thead th.cp-device.cp-top::after {
-            content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 1px;
-            background-color: var(--cp-block); z-index: 3; pointer-events: none;
-        }
-
-        // A line from a node's chevron down to its last row, and one from a
-        // device inside it to the last of its flows; each ends in a foot.
-        tbody tr:not(:first-child) td.cp-line-stick::before,
-        tbody tr.cp-grp.cp-flow td.cp-line-stick::after {
-            content: ""; position: absolute; top: 0; bottom: 0; left: 15px; width: 7px;
-            border: 0 solid var(--cp-tree); border-left-width: 1px;
-            z-index: 3; pointer-events: none; box-sizing: border-box;
-        }
-        tbody tr.cp-grp.cp-flow td.cp-line-stick::after { left: 15px + $cp-indent; }
-        tbody tr:not(:first-child):last-child td.cp-line-stick::before,
-        tbody tr.cp-grp.cp-flow:last-child td.cp-line-stick::after,
-        tbody tr.cp-grp.cp-flow:has(+ tr.cp-device) td.cp-line-stick::after {
-            bottom: 50%; border-bottom-width: 1px;
-        }
-        // The same on the sender axis, a quarter turn on.
-        thead th.cp-flow::before, thead th.cp-device:not(.cp-top)::before,
-        thead th.cp-flow.cp-grp::after {
-            content: ""; position: absolute; left: 0; right: 0; top: 15px; height: 7px;
-            border: 0 solid var(--cp-tree); border-top-width: 1px;
-            z-index: 3; pointer-events: none; box-sizing: border-box;
-        }
-        thead th.cp-flow.cp-grp::after { top: 15px + $cp-indent; }
-        thead th.cp-flow:last-child::before, thead th.cp-device:not(.cp-top):last-child::before,
-        thead th.cp-flow:has(+ th.cp-top)::before, thead th.cp-device:not(.cp-top):has(+ th.cp-top)::before,
-        thead th.cp-flow.cp-grp:last-child::after, thead th.cp-flow.cp-grp:has(+ th.cp-device)::after {
-            right: 50%; border-right-width: 1px;
-        }
 
         // Pointing at a cell lights up the device and the node of both names
         // the crosshair leads to (markOwners). A tint over the label's own
@@ -2325,5 +2281,5 @@ html[data-theme="light"] .crosspoint {
     .cmw-axis-out { left: 16px; top: 2px; transform-origin: left top; transform: rotate(90deg); }
 }
 
-html[data-theme="light"] .crosspoint .cp-container { --cp-block: rgba(0,0,0,0.30); --cp-tree: rgba(0,0,0,0.32); --cp-node-bg: #d9dbde; --cp-dev-bg: #eeeff0; }
+html[data-theme="light"] .crosspoint .cp-container { --cp-node-bg: #d9dbde; --cp-dev-bg: #eeeff0; }
 html[data-theme="light"] .cmw-grid .cmw-band-net { color: theme('colors.sky.600'); }

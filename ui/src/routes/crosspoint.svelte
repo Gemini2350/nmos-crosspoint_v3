@@ -791,8 +791,6 @@
     // large matrices. pointer-events are disabled during the scroll and
     // restored 150ms after the last scroll event.
     let isScrolling = false;
-    // The columns a node (or a device that is its own node) starts with.
-    $: senderTops = new Set(senderGroups.map((g:any)=>g.devices[0]?.id));
     let crossRowEl:any = null;
     let crossColEl:any = null;
     let crossFrame:any = null;
@@ -2166,9 +2164,9 @@
 
                   {#each senders as sourceDev}
                       {#if cellRefused(sourceDev, null, dev, null) && !getConnectClass(sourceDev, null, dev, null)}
-                      <td class="cp-connect-mismatch" class:cp-colstart={senderTops.has(sourceDev.id)}><div></div></td>
+                      <td class="cp-connect-mismatch"><div></div></td>
                       {:else}
-                      <td class="cp-connect-device" class:cp-connect-expand={!!(sourceDev.isNode || dev.isNode)} class:cp-colstart={senderTops.has(sourceDev.id)}><div><span class="{ getConnectClass(sourceDev, null, dev, null)}"
+                      <td class="cp-connect-device" class:cp-connect-expand={!!(sourceDev.isNode || dev.isNode)}><div><span class="{ getConnectClass(sourceDev, null, dev, null)}"
                                   on:click={()=>connect( sourceDev, null, dev, null)}
                                   on:mouseover={()=>getDeviceConnectionPreview(sourceDev, null, dev, null)} 
                                   on:mouseleave={()=>clearDeviceConnectionPreview()} ></span></div></td>
@@ -2225,13 +2223,13 @@
                       {#each senders as sourceDev}
                       {@const mix = getConnectClass(sourceDev, null, dev, flow)}
                       {#if isFoldedPoint(mix)}
-                      <td class="cp-connect-device cp-connect-expand" class:cp-colstart={senderTops.has(sourceDev.id)}><div><span class={mix}
+                      <td class="cp-connect-device cp-connect-expand"><div><span class={mix}
                               use:OverlayMenuService.tooltip data-tooltip={cellTipMixed.get(sourceDev.id + "|" + flow.id) || ""}
                               on:click={()=>unfoldCell(sourceDev, null, dev, flow)}></span></div></td>
                       {:else if cellRefused(sourceDev, null, dev, flow)}
-                      <td class="cp-connect-mismatch" class:cp-colstart={senderTops.has(sourceDev.id)}><div></div></td>
+                      <td class="cp-connect-mismatch"><div></div></td>
                       {:else}
-                      <td class="cp-connect-device" class:cp-connect-expand={!!(sourceDev.isNode)} class:cp-colstart={senderTops.has(sourceDev.id)}><div><span class={mix}
+                      <td class="cp-connect-device" class:cp-connect-expand={!!(sourceDev.isNode)}><div><span class={mix}
                               on:click={()=>connect( sourceDev, null, dev, flow) } 
                               on:mouseover={()=>getDeviceConnectionPreview(sourceDev, null, dev, flow) } 
                               on:mouseleave={()=>clearDeviceConnectionPreview()} ></span></div></td>
