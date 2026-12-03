@@ -41,3 +41,10 @@ test("the lowest-numbered unused sender of the right type is picked", () => {
     const r = m.matchConnections(src, [flow("rx", "audio", "rtp", 1)], false);
     assert.equal(r.connections[0].src.id, "a");
 });
+
+test("a device-level request leaves hidden flows out, a named flow is always covered", () => {
+    const shown = flow("a", "audio", "rtp", 1), hidden = { ...flow("b", "audio", "rtp", 2), hidden: true };
+    assert.deepEqual([shown, hidden].filter((f) => m.requestCovers(f, true, null)).map((f) => f.id), ["a"]);
+    assert.deepEqual([shown, hidden].filter((f) => m.requestCovers(f, false, "2")).map((f) => f.id), ["b"]);
+    assert.deepEqual([shown, hidden].filter((f) => m.requestCovers(f, false, "1")).map((f) => f.id), ["a"]);
+});

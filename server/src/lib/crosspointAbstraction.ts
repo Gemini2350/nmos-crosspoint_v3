@@ -2,7 +2,7 @@ import { Bandwidth, BandwidthSum, emptySum, addStream, addUnknown, mergeSums, ba
 import { SyncObject } from "./SyncServer/syncObject";
 import { LoggedError, SyncLog } from "./syncLog";
 import { error } from "console";
-import { matchConnections } from "./connectionMatch";
+import { matchConnections, requestCovers } from "./connectionMatch";
 import { sortDevices, sortDeviceFlows, viewRanks, placeDevices } from "./deviceOrder";
 import { NmosRegistryConnector } from "./nmosConnector";
 import { MulticastLeaseManager } from "./multicastLeaseManager";
@@ -12,6 +12,7 @@ import { Is07Monitor } from "./is07Monitor";
 import { flowCapAttrs, capSignature, acceptedSignatures, capsSummary } from "./receiverCaps";
 import { clashingOwners } from "./senderAlias";
 import { senderCard, receiverCard, SenderCard } from "./senderCard";
+import { senderActivationAllowed, autoActivateAllowed, SENDER_ACTIVATION_OFF } from "./senderActivation";
 import { buildChannelMapView, sortChannelMapView, outputSegments, receiverTargets, checkOutputMap, mapAction, WantedChannel, ChannelMapLookup, ChannelMapInput, ChannelMapOutput, ChannelMapSegment, ChannelMapTarget } from "./is08";
 
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -148,6 +149,10 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
 
     enableFlow(id:string, disable=false){
         return new Promise((resolve, reject) => {
+            if(!senderActivationAllowed(this.settings)){
+                reject({ message: SENDER_ACTIVATION_OFF });
+                return;
+            }
             if(id.startsWith("nmos_")){
                 let nmosId = id.slice(5);
                 NmosRegistryConnector.instance.enableFlow(nmosId,disable);
@@ -677,7 +682,7 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
                         for(let type in dev.senders){
                             if(type == sourceFlowType || sourceDeviceOnly){
                                 for(let flow of dev.senders[type]){
-                                    if(flow.num == sourceFlow || sourceDeviceOnly){
+                                    if(requestCovers(flow, sourceDeviceOnly, sourceFlow)){
                                         srcFlows.push(flow);
                                     }
                                 }
@@ -721,7 +726,7 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
                         for(let type in dev.receivers){
                             if(type == destinationFlowType || destinationDeviceOnly){
                                 for(let flow of dev.receivers[type]){
-                                    if(flow.num == destinationFlow || destinationDeviceOnly){
+                                    if(requestCovers(flow, destinationDeviceOnly, destinationFlow)){
                                         dstFlows.push(flow);
                                     }
                                 }
@@ -868,14 +873,12 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
                     }
                 }
 
-                // If the source sender is currently inactive, we MAY try to
-                // activate it on-the-fly. Only do so when the operator opted
-                // into this behaviour via the Setup page — many control rooms
-                // gate sender activation through a separate workflow and don't
-                // want a stray click on the Crosspoint matrix to push a signal
-                // on the wire. First make sure its multicast isn't already
-                // claimed by another active sender on the same leg.
-                let autoActivate = !!(this.settings && this.settings.autoActivateInactiveSender);
+                // If the source sender is currently inactive, activate it
+                // on-the-fly, when both Setup switches allow it (Auto-Activate
+                // Sender, and activating senders at all). First make sure its
+                // multicast isn't already claimed by another active sender on
+                // the same leg.
+                let autoActivate = autoActivateAllowed(this.settings);
                 if(autoActivate && src && src.id.startsWith("nmos_") && senderInfo && senderInfo.active === false){
                     let nmosId = src.id.slice(5);
                     let conflict = NmosRegistryConnector.instance.findMulticastConflict(nmosId);
@@ -1068,6 +1071,9 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
      *  diff — no worker round-trip. Used for changes that only affect
      *  enrichment-time data (BCP-008 monitor statuses): the worker's shadow
      *  depends solely on nmosState, which is untouched by those. */
+    /** A setting the crosspoint state carries has changed. */
+    public settingsChanged(){ try{ this.republishEnriched(); }catch(e){} }
+
     private republishEnriched(){
         if(!this.crosspointState || !Array.isArray((this.crosspointState as any).devices)) return;
         try{
@@ -1852,7 +1858,8 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
             let monTx = { worst: 0, count: 0 };
             let monRx = { worst: 0, count: 0 };
             // Receivers of the device that run (IS-04 subscription.active):
-            // what its "disconnect all" button would switch off.
+            // what its "disconnect all" button would switch off, so without
+            // the hidden ones (requestCovers).
             let receiversActive = 0;
             // Total bandwidth per leg of what the device sends and receives
             // (bandwidth.ts). Only streams that are on: active, the device
@@ -1950,7 +1957,7 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
                             addUnknown(bwRx);
                         }
                     }
-                    if(r.active) receiversActive++;
+                    if(r.active && !r.hidden) receiversActive++;
                     if(r.available) totals.receivers.avail++;
                     totals.receivers.total++;
                 }
@@ -1996,6 +2003,8 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
         // Lets the matrix hide the status hearts entirely when the feature
         // is switched off (vs. grey "device doesn't support it" hearts).
         (this.crosspointState as any).bcp008Enabled = this.settings?.bcp008?.enabled !== false;
+        // Off in Setup: the pages hide what activates or deactivates a sender.
+        (this.crosspointState as any).senderActivation = senderActivationAllowed(this.settings);
         // Multicast DHCP on: an emptied address in the sender dialog falls
         // back to the sender's reserved pool address (setMulticast).
         (this.crosspointState as any).multicastDhcp = !!MulticastLeaseManager.instance?.isEnabled();

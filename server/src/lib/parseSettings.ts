@@ -101,11 +101,16 @@ export function parseSettings(settings:any){
 
     // When the Crosspoint UI requests a connection whose source sender is
     // currently inactive (master_enable=false), should we automatically
-    // PATCH it active first? Defaults to FALSE: many control rooms gate
-    // sender activation through a separate workflow and don't want a stray
-    // click on the Crosspoint matrix to push a signal on the wire.
+    // PATCH it active first? On by default (until 4.88 off). A stored value
+    // stays: an installation that runs without it must not start putting
+    // senders on air because of an update.
     if(typeof settings.autoActivateInactiveSender !== "boolean"){
-        settings.autoActivateInactiveSender = false;
+        settings.autoActivateInactiveSender = true;
+    }
+
+    // Senders may be activated and deactivated here (senderActivation.ts).
+    if(typeof settings.allowSenderActivation !== "boolean"){
+        settings.allowSenderActivation = true;
     }
 
 

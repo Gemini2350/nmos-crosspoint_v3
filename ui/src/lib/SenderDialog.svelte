@@ -10,6 +10,7 @@
   import ServerConnector from "./ServerConnector/ServerConnectorService";
   import OverlayMenuService from "./OverlayMenu/OverlayMenuService";
   import Bcp008Panel from "./Bcp008Panel.svelte";
+  import NameEditor from "./NameEditor.svelte";
   import { monitorStateName, monitorClassVal } from "./bcp008";
   import { copyText, downloadText, fileSafe } from "./clipboard";
   import { cmColor, wantsOf, routable, cellClass, stagedCount, channelRowLabel, cmColumns, inputBands, startsRun, stickyGrid, inputStarts } from "./channelMap";
@@ -254,9 +255,13 @@
         <h3>{flow.alias || flow.name}</h3>
         {#if hasBcp}<span class={"cp-monitor-state " + monitorClassVal(flow.monitor.status)}>{monitorStateName(flow.monitor.status)}</span>{/if}
         {#if !flow.available}<span class="cp-monitor-state">Unavailable</span>{/if}
-        <label class="sd-active" use:OverlayMenuService.tooltip data-tooltip={flow.active ? "Active – switch off to deactivate (master_enable)" : "Inactive – switch on to activate (master_enable)"}>
-          Active <input type="checkbox" class="toggle toggle-sm" checked={!!flow.active} disabled={!flow.available} on:click|preventDefault={toggleActive} />
-        </label>
+        {#if state?.senderActivation !== false}
+          <label class="sd-active" use:OverlayMenuService.tooltip data-tooltip={flow.active ? "Active – switch off to deactivate (master_enable)" : "Inactive – switch on to activate (master_enable)"}>
+            Active <input type="checkbox" class="toggle toggle-sm" checked={!!flow.active} disabled={!flow.available} on:click|preventDefault={toggleActive} />
+          </label>
+        {:else}
+          <span class="sd-active">{flow.active ? "Active" : "Inactive"}</span>
+        {/if}
       </div>
       {#if subLine}<div class="sd-sub">{subLine}</div>{/if}
 
@@ -273,6 +278,7 @@
         </div>
 
       {:else if tab === "Stream"}
+        <NameEditor {flow} />
         {#if editable}
           <div class="sd-legs">
             <span class="sd-h">Leg</span><span class="sd-h">Multicast</span><span class="sd-h">Port</span><span class="sd-h">Source</span>

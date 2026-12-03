@@ -67,6 +67,7 @@
       multicastDefaultPoolName?: string;
       autoMulticast: { enabled: boolean, reconnectReceiversOnSenderChange?: boolean };
       autoActivateInactiveSender: boolean;
+      allowSenderActivation: boolean;
       audioMonitor: { enabled: boolean };
       eventMonitor: { enabled: boolean };
       bcp008: { enabled: boolean };
@@ -86,7 +87,8 @@
       virtualNode: { enabled: false },
       multicastRange: "",
       autoMulticast: { enabled: false, reconnectReceiversOnSenderChange: false },
-      autoActivateInactiveSender: false,
+      autoActivateInactiveSender: true,
+      allowSenderActivation: true,
       audioMonitor: { enabled: false },
       eventMonitor: { enabled: false },
       bcp008: { enabled: true },
@@ -109,7 +111,8 @@
     let formVirtualRegPort:string = "";
     let formAutoMulticastEnabled:boolean = false;
     let formReconnectReceivers:boolean = false;
-    let formAutoActivateSender:boolean = false;
+    let formAutoActivateSender:boolean = true;
+    let formAllowSenderActivation:boolean = true;
     let formAudioMonitorEnabled:boolean = false;
     let formEventMonitorEnabled:boolean = false;
     let formBcp008Enabled:boolean = true;
@@ -353,6 +356,7 @@
               obj.autoMulticast.reconnectReceiversOnMulticastChange
             ));
             formAutoActivateSender   = !!obj.autoActivateInactiveSender;
+            formAllowSenderActivation = obj.allowSenderActivation !== false;
             formAudioMonitorEnabled  = !!(obj.audioMonitor && obj.audioMonitor.enabled);
             formEventMonitorEnabled  = !!(obj.eventMonitor && obj.eventMonitor.enabled);
             formBcp008Enabled        = !(obj.bcp008 && obj.bcp008.enabled === false);
@@ -463,6 +467,7 @@
         (serverState.autoMulticast as any).reconnectReceiversOnMulticastChange
       ));
       formAutoActivateSender   = !!serverState.autoActivateInactiveSender;
+      formAllowSenderActivation = serverState.allowSenderActivation !== false;
       formAudioMonitorEnabled  = !!(serverState.audioMonitor && serverState.audioMonitor.enabled);
       formEventMonitorEnabled  = !!(serverState.eventMonitor && serverState.eventMonitor.enabled);
       formBcp008Enabled        = !(serverState.bcp008 && serverState.bcp008.enabled === false);
@@ -568,6 +573,7 @@
           reconnectReceiversOnSenderChange: formReconnectReceivers
         },
         autoActivateInactiveSender: formAutoActivateSender,
+        allowSenderActivation: formAllowSenderActivation,
         audioMonitor: { enabled: formAudioMonitorEnabled },
         eventMonitor: { enabled: formEventMonitorEnabled },
         bcp008: { enabled: formBcp008Enabled },
@@ -1211,16 +1217,37 @@
     <section class="setup-section">
       <div class="setup-section-head">
         <span class="setup-fold-spacer"></span>
+        <h3>Activate / Deactivate Senders</h3>
+        <HelpTip label="About activating and deactivating senders">
+          <p>Senders can be switched on and off (<code>master_enable</code>) on the
+          Crosspoint and Details pages.</p>
+          <p>Off: the buttons are gone there, the server refuses the request from
+          anywhere else too, and no connection activates a sender on its own
+          (Auto-Activate Sender below). Receivers are not affected.</p>
+          <p>On by default.</p>
+        </HelpTip>
+        <input type="checkbox" class="toggle setup-head-toggle" aria-label="Allow activating and deactivating senders"
+               bind:checked={formAllowSenderActivation} on:change={markDirty} />
+      </div>
+    </section>
+
+
+    <section class="setup-section">
+      <div class="setup-section-head">
+        <span class="setup-fold-spacer"></span>
         <h3>Crosspoint: Auto-Activate Sender</h3>
         <HelpTip label="About auto-activating senders">
           <p>When a connection is made on the Crosspoint page whose source sender is
           currently <em>inactive</em> (<code>master_enable&nbsp;=&nbsp;false</code>), automatically
           PATCH that sender active first, wait for it to (re)publish its SDP,
           and only then patch the receiver.</p>
-          <p>Off by default. Many control rooms activate senders through a separate
-          workflow and don't want a stray click on the matrix to put a sender on air.</p>
+          <p>On by default. Switch it off when senders are activated through a separate
+          workflow and a click on the matrix must not put one on air. Refused when the
+          sender's multicast is already in use by another active sender.</p>
         </HelpTip>
+        {#if !formAllowSenderActivation}<span class="setup-summary"><span>needs Activate / Deactivate Senders</span></span>{/if}
         <input type="checkbox" class="toggle setup-head-toggle" aria-label="Auto-activate inactive sender on Crosspoint connect"
+               disabled={!formAllowSenderActivation}
                bind:checked={formAutoActivateSender} on:change={markDirty} />
       </div>
     </section>
@@ -1303,17 +1330,17 @@
                 aria-label="Show or hide Audio Monitor (experimental)"><Icon src={ChevronRight} /></button>
         <h3>Audio Monitor (experimental)</h3>
         <HelpTip label="About the audio monitor">
-          <p>Adds a 🎧 button next to each audio sender on the Details page.
+          <p>Adds a headphones button to each audio sender, in the Crosspoint (on hovering its name) and on the Details page.
           Clicking it makes the server join that sender's multicast on
           demand, transcode the PCM to Opus 48 kHz stereo and stream it to
           your browser via WebRTC. One sender per browser tab; multi-channel
           streams (8 ch / 16 ch AES67) get a channel-pair selector in the player.</p>
           <p>Off by default, it costs CPU per active monitor. With the toggle off
-          the 🎧 button is hidden.</p>
+          the headphones button is hidden.</p>
           <p><strong>Network requirement:</strong> the server must reach the
           media network to receive the streams (IGMP join on the ST&nbsp;2110 VLAN).
           In Docker this means <code>--network host</code> (or a macvlan/interface
-          in the media VLAN); on the default bridge network the 🎧 button connects
+          in the media VLAN); on the default bridge network the headphones button connects
           but stays silent. Alternatively use a probe (below).</p>
         </HelpTip>
         {#if formAudioMonitorEnabled}

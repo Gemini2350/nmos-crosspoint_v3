@@ -253,21 +253,15 @@ $det-color-data:  theme('colors.blue.500');
     }
     .det-icon-link { color: theme('colors.sky.400'); }
 
-    // 🎧 audio-monitor listen button — an emoji, not an SVG icon. While a
-    // player is open the button stays visible (no det-hover) and gets a
-    // green "active" tint, matching the colour scheme (green = active).
-    .det-listen-btn {
-        font-size: 13px;
-        line-height: 1;
-
-        &.is-active {
-            opacity: 1;
-            background-color: rgba(70, 170, 20, 0.18);
-            box-shadow: 0 0 0 1px rgba(70, 170, 20, 0.6) inset;
-        }
+    // Audio-monitor listen button. While a player is open it stays visible
+    // (no det-hover) and is inverted: neutral, as in the Crosspoint.
+    .det-listen-btn.is-active {
+        opacity: 1;
+        background-color: theme('colors.base-content') !important;   // also over the hover tint
+        color: theme('colors.base-100') !important;
     }
 
-    // Actions sit flush right; keep 🎧 + SDP on one line. The player
+    // Actions sit flush right; keep the headphones + SDP on one line. The player
     // itself is a zero-size anchor whose overlay floats to the left.
     .det-cell-actions {
         text-align: right;
@@ -319,6 +313,11 @@ $det-color-data:  theme('colors.blue.500');
 
         &.is-inactive td { color: theme('colors.slate.500'); }
         &.is-unavailable td { opacity: 0.65; }
+    }
+    // Hidden in the Crosspoint: still listed here, hatched.
+    tr.det-flow.is-hidden, .det-card-head.is-hidden {
+        background-image: repeating-linear-gradient(135deg,
+            theme('colors.base-content / 8%') 0 4px, transparent 4px 10px);
     }
 
     .det-flow-name {

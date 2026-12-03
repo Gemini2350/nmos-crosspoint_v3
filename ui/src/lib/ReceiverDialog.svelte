@@ -8,6 +8,7 @@
   import ServerConnector from "./ServerConnector/ServerConnectorService";
   import OverlayMenuService from "./OverlayMenu/OverlayMenuService";
   import Bcp008Panel from "./Bcp008Panel.svelte";
+  import NameEditor from "./NameEditor.svelte";
   import { monitorStateName, monitorClassVal } from "./bcp008";
   import { copyText, downloadText, fileSafe } from "./clipboard";
   import { cmColor, wantsOf, routable, cellClassFromInput, stagedCount, channelRowLabel, outputHeading, stickyGrid, inputStarts } from "./channelMap";
@@ -207,8 +208,9 @@
         </div>
 
       {:else if tab === "Stream"}
+        <NameEditor {flow} />
         {#if infoRows.length > 0}
-          <div class="sd-info sd-info-first">
+          <div class="sd-info">
             {#each infoRows as r}<span class="sd-h">{r.k}</span><span class={"sd-v" + (r.tone ? " sd-v-" + r.tone : "") + (r.k === "From" && !r.tone ? " sd-v-strong" : "")}>{r.v}</span>{/each}
           </div>
         {/if}

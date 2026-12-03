@@ -6,7 +6,7 @@
     import { Icon, MagnifyingGlass, RectangleGroup, Pencil, ChevronRight,
        VideoCamera, Microphone, DocumentText,
        CodeBracketSquare, ArrowTopRightOnSquare,
-       Clock, ChevronDoubleDown, ChevronDoubleUp, ArrowsRightLeft
+       Clock, ChevronDoubleDown, ChevronDoubleUp, ArrowsRightLeft, Eye, EyeSlash
      } from "svelte-hero-icons";
 
     import ScrollArea from "../lib/ScrollArea.svelte";
@@ -16,6 +16,8 @@
     import { bitrateTip } from "../lib/bitrate";
     import EventValue from "../lib/EventValue.svelte";
     import AudioMonitorPlayer from "../lib/AudioMonitor/AudioMonitorPlayer.svelte";
+    import { senderSdp } from "../lib/AudioMonitor/senderSdp";
+    import Headphones from "../lib/AudioMonitor/Headphones.svelte";
     import RenameDialog from "../lib/RenameDialog.svelte";
     import { legacyCopy, downloadText, fileSafe } from "../lib/clipboard";
     import ChannelMapDialog from "../lib/ChannelMapDialog.svelte";
@@ -93,6 +95,7 @@
       active:boolean;
       available:boolean;
       manifestOk:boolean;
+      hidden:boolean;      // left out of the Crosspoint matrix
       format:string;
       codec:string;
       bitrate:any;
@@ -123,6 +126,7 @@
       alias:string;
       active:boolean;
       available:boolean;
+      hidden:boolean;      // left out of the Crosspoint matrix
       codec:string;
       // Info copied from the currently connected sender (if any)
       connectedSenderId:string;
@@ -163,6 +167,7 @@
       // Sorting number; the matrix lists devices by it. -1 when none.
       num:number;
       available:boolean;
+      hidden:boolean;      // the whole device is left out of the Crosspoint matrix
       // PTP Grand-Master ID the node clock is locked to (or "" if none / not PTP).
       gmid:string;
       // Whether that clock currently reports "locked:true"
@@ -302,6 +307,7 @@
             active: !!s.active,
             available: !!s.available,
             manifestOk: !!s.manifestOk,
+            hidden: !!s.hidden,
             format: s.format || "",
             codec: s.codec || "",
             bitrate: s.bitrate,
@@ -350,6 +356,7 @@
             alias: r.alias || r.name,
             active: !!r.active,
             available: !!r.available,
+            hidden: !!r.hidden,
             codec: r.codec || "",
             connectedSenderId: r.connectedSenderId || "",
             connectedSenderLabel: r.connectedSenderLabel || "",
@@ -403,6 +410,7 @@
           name: dev.name || "",
           num: (typeof dev.num === "number") ? dev.num : -1,
           available: !!dev.available,
+          hidden: !!dev.hidden,
           gmid: dev.gmid || "",
           gmidLocked: !!dev.gmidLocked,
           deviceUrl: dev.deviceUrl || "",
@@ -641,7 +649,10 @@
 
 
     // ----- Toggle sender activation (same as Crosspoint page) -----
+    // Off in Setup: the glyph only shows the state.
+    $: senderActivation = !sourceState || sourceState.senderActivation !== false;
     function toggleSenderActive(flow:SenderRow){
+      if(!senderActivation) return;
       // Same endpoint logic as crosspoint.svelte: enable when currently inactive, disable when active.
       let endpoint = flow.active ? "disableFlow" : "enableFlow";
       ServerConnector.post(endpoint, { id: flow.id }).catch(()=>{});
@@ -861,7 +872,8 @@
 
 
     // ----- Alias / Setup modals -----
-    // Rename: the dialog is shared with the Crosspoint page (RenameDialog).
+    // Rename (RenameDialog); senders and receivers also in their window on
+    // the Crosspoint page.
     let renameDialog:RenameDialog;
     // Asked once when the dialog opens, straight from the crosspoint state
     // the server computed it in (devices and flows carry `annotatable`).
@@ -882,8 +894,27 @@
       }catch(e){}
       return false;
     }
-    function openLabelEditor(id:string, kind:"sender"|"receiver"|"device"|"node", name:string, alias:string){
-      renameDialog.open({ id, kind, name, alias, annotatable: annotatableId(id) });
+    function openLabelEditor(id:string, kind:"sender"|"receiver"|"device"|"node", name:string, alias:string,
+                             node:{ id:string, name:string, alias:string }|undefined = undefined){
+      renameDialog.open({ id, kind, name, alias, annotatable: annotatableId(id), node });
+    }
+    // A device that is alone in its node has no node header to rename the
+    // node from: its card reads "<Node> - <Device>" and the dialog has both.
+    function nodeOfCard(dev:any, grouped:boolean){
+      return (!grouped && dev.nodeId) ? { id: dev.nodeId, name: dev.nodeLabelRaw || "", alias: dev.nodeAlias || "" } : undefined;
+    }
+
+    // ----- Hidden in the Crosspoint -----
+    // Set here, works there: the matrix never shows it, this page always
+    // lists it, hatched.
+    function toggleHidden(id:string){
+      ServerConnector.post("togglehidden", { id }).catch((e:any)=>{
+        ServerConnector.addFeedback({ message: (e && e.message) ? e.message : "Not changed", level: "error" });
+      });
+    }
+    function hiddenTip(hidden:boolean, devHidden = false):string{
+      return (hidden ? "Hidden in the Crosspoint – click to show it there" : "Hide in the Crosspoint") +
+             (devHidden ? "\nIts whole device is hidden there" : "");
     }
 
     // ----- Sorting number -----
@@ -918,7 +949,7 @@
     let sdpModalContent:string = "";
 
     // ----- Audio Monitor -----
-    // Single-active widget: clicking 🎧 on a different sender swaps the
+    // Single-active widget: clicking the headphones on a different sender swaps the
     // player. Click again on the same sender closes it. Only one stream
     // playing at a time, simpler UX (and bandwidth). `audioMonitorEnabled`
     // mirrors settings.audioMonitor.enabled — when false the button is
@@ -926,24 +957,13 @@
     let audioMonitorEnabled:boolean = false;
     let monitorActiveId:string = "";
     let monitorActiveSdp:string = "";
-    // SDP on demand: virtual senders carry it on the flow, real senders are
-    // fetched from the server's manifest cache via getSenderSdp (the raw
-    // SDPs are deliberately NOT part of any sync object any more).
-    async function resolveSdpForFlow(flow:SenderRow):Promise<string> {
-      if(flow.sdp) return flow.sdp;
-      if(!flow.nmosId) return "";
-      try{
-        const r:any = await ServerConnector.post("getSenderSdp", { id: flow.nmosId });
-        return (r && r.data && typeof r.data.sdp === "string") ? r.data.sdp : "";
-      }catch(e){ return ""; }
-    }
     async function toggleMonitor(flow:SenderRow){
       if(monitorActiveId === flow.id){
         monitorActiveId = "";
         monitorActiveSdp = "";
         return;
       }
-      const sdp = await resolveSdpForFlow(flow);
+      const sdp = await senderSdp(flow);
       if(!sdp){
         alert("No SDP available for this sender yet — wait for the manifest fetch to complete or click SDP first.");
         return;
@@ -961,7 +981,7 @@
       sdpModalTitle = flow.alias || flow.name || flow.id;
       sdpModalContent = "Loading SDP…";
       sdpModal.showModal();
-      resolveSdpForFlow(flow).then((sdp)=>{
+      senderSdp(flow).then((sdp)=>{
         sdpModalContent = sdp || SDP_UNAVAILABLE;
       }).catch(()=>{ sdpModalContent = SDP_UNAVAILABLE; });
     }
@@ -1121,7 +1141,7 @@
         {@const dotClass = deviceDotClass(dev)}
         <div class="det-card {dev.available ? "" : "det-card-offline"} {grp.grouped ? "det-card-in-group" : ""}">
 
-          <div class="det-card-head" on:click={()=>toggleDevice(dev.id)}>
+          <div class="det-card-head" class:is-hidden={dev.hidden} on:click={()=>toggleDevice(dev.id)}>
             <span class={"det-chevron" + (isExpanded ? " det-chevron-open" : "")}>
               <Icon src={ChevronRight}></Icon>
             </span>
@@ -1152,8 +1172,13 @@
                 <Icon src={ArrowsRightLeft}></Icon>Channel Map{#if dev.channelMap.error}<span class="det-cm-pill-warn">!</span>{/if}
               </button>
             {/if}
+            <button on:click|stopPropagation={()=>toggleHidden(dev.id)} class="det-icon-btn" class:det-hover={!dev.hidden}
+                    aria-label="Hidden in the Crosspoint" aria-pressed={dev.hidden}
+                    use:OverlayMenuService.tooltip data-tooltip={hiddenTip(dev.hidden)}>
+              <Icon src={dev.hidden ? EyeSlash : Eye}></Icon>
+            </button>
             <span class="det-head-actions det-hover">
-              <button on:click|stopPropagation={()=>openLabelEditor(dev.id, "device", dev.name, dev.alias)} class="det-icon-btn"
+              <button on:click|stopPropagation={()=>openLabelEditor(dev.id, "device", dev.name, dev.alias, nodeOfCard(dev, grp.grouped))} class="det-icon-btn"
                       use:OverlayMenuService.tooltip data-tooltip="Rename">
                 <Icon src={Pencil}></Icon>
               </button>
@@ -1203,12 +1228,12 @@
                 </colgroup>
                 <tbody>
                 {#each dev.senders as flow (flow.id)}
-                  <tr class={"det-flow det-flow-tx det-flow-"+flow.type + (flow.active ? " is-active" : " is-inactive") + (flow.available ? "" : " is-unavailable")}>
+                  <tr class={"det-flow det-flow-tx det-flow-"+flow.type + (flow.active ? " is-active" : " is-inactive") + (flow.available ? "" : " is-unavailable") + (flow.hidden || dev.hidden ? " is-hidden" : "")}>
                     <td class="det-cell-type">
-                      <span class={"cp-type det-toggle-active cp-type-"+flow.type + (flow.active ? " active" : "")}
+                      <span class={"cp-type cp-type-"+flow.type + (flow.active ? " active" : "") + (senderActivation ? " det-toggle-active" : "")}
                             on:click={()=>toggleSenderActive(flow)}
                             use:OverlayMenuService.tooltip
-                            data-tooltip="{typeName(flow.type, flow.transport)} {flow.active ? "active – click to disable":"inactive – click to enable"}">
+                            data-tooltip="{typeName(flow.type, flow.transport)} {flow.active ? "active" : "inactive"}{senderActivation ? (flow.active ? " – click to disable" : " – click to enable") : ""}">
                         <Icon src={getFlowTypeIcon(flow.type)}></Icon>
                       </span>
                     </td>
@@ -1235,6 +1260,11 @@
                             Virtual
                           </span>
                         {/if}
+                        <button on:click={()=>toggleHidden(flow.id)} class="det-icon-btn" class:det-hover={!flow.hidden}
+                                aria-label="Hidden in the Crosspoint" aria-pressed={flow.hidden}
+                                use:OverlayMenuService.tooltip data-tooltip={hiddenTip(flow.hidden, dev.hidden)}>
+                          <Icon src={flow.hidden ? EyeSlash : Eye}></Icon>
+                        </button>
                         <button on:click={()=>openLabelEditor(flow.id, "sender", flow.name, flow.alias)} class="det-icon-btn det-hover"
                                 use:OverlayMenuService.tooltip data-tooltip="Rename">
                           <Icon src={Pencil}></Icon>
@@ -1350,7 +1380,7 @@
                                 on:click={()=>toggleMonitor(flow)}
                                 use:OverlayMenuService.tooltip
                                 data-tooltip={monitorActiveId === flow.id ? "Stop listening" : "Listen (audio monitor)"}>
-                          🎧
+                          <Headphones />
                         </button>
                       {/if}
                       {#if !flow.mxl && !isEventTransport(flow.transport)}
@@ -1379,7 +1409,7 @@
                 </colgroup>
                 <tbody>
                 {#each dev.receivers as recv (recv.id)}
-                  <tr class={"det-flow det-flow-rx det-flow-"+recv.type + (recv.active ? " is-active" : " is-inactive") + (recv.available ? "" : " is-unavailable")}>
+                  <tr class={"det-flow det-flow-rx det-flow-"+recv.type + (recv.active ? " is-active" : " is-inactive") + (recv.available ? "" : " is-unavailable") + (recv.hidden || dev.hidden ? " is-hidden" : "")}>
                     <td class="det-cell-type">
                       <span class={"cp-type det-toggle-active cp-type-"+recv.type + (recv.active ? " active" : "")}
                             on:click={()=>toggleReceiverActive(recv)}
@@ -1406,6 +1436,11 @@
                           <button class="det-cm-hint" on:click={()=>cmDialog.open(dev.id)}
                                   use:OverlayMenuService.tooltip data-tooltip={"Its channels feed: " + cmTargetsText(recv.channelTargets)}>▸ {cmTargetsText(recv.channelTargets)}</button>
                         {/if}
+                        <button on:click={()=>toggleHidden(recv.id)} class="det-icon-btn" class:det-hover={!recv.hidden}
+                                aria-label="Hidden in the Crosspoint" aria-pressed={recv.hidden}
+                                use:OverlayMenuService.tooltip data-tooltip={hiddenTip(recv.hidden, dev.hidden)}>
+                          <Icon src={recv.hidden ? EyeSlash : Eye}></Icon>
+                        </button>
                         <button on:click={()=>openLabelEditor(recv.id, "receiver", recv.name, recv.alias)} class="det-icon-btn det-hover"
                                 use:OverlayMenuService.tooltip data-tooltip="Rename">
                           <Icon src={Pencil}></Icon>

@@ -32,6 +32,7 @@ import { MulticastLeaseManager } from "./lib/multicastLeaseManager";
 import { normalisePoolDefs, validatePools, poolName } from "./lib/multicastPools";
 import { DdnsService } from "./lib/ddnsService";
 import { AudioMonitorService } from "./lib/audioMonitor";
+import { senderActivationAllowed } from "./lib/senderActivation";
 import { Bcp008Monitor } from "./lib/bcp008Monitor";
 import { ProbeGateway } from "./lib/probeGateway";
 import { NmosNodeApi } from "./lib/NmosNode/NmosNodeApi";
@@ -488,6 +489,7 @@ function getSetupConfigState() {
         reconnectReceiversOnSenderChange: !!settings.reconnectReceiversOnSenderChange
     };
     let autoActivateInactiveSender = !!settings.autoActivateInactiveSender;
+    let allowSenderActivation = senderActivationAllowed(settings);
     let multicastStats = (MulticastLeaseManager.instance
         ? MulticastLeaseManager.instance.getStats()
         : { pool:{used:0,total:0}, audio:{used:0,total:0}, video:{used:0,total:0} });
@@ -582,6 +584,7 @@ function getSetupConfigState() {
         multicastDefaultPoolName,
         autoMulticast,
         autoActivateInactiveSender,
+        allowSenderActivation,
         multicastStats,
         ddns,
         auth: { users: authUsers },
@@ -808,6 +811,9 @@ server.addRoute("POST", "setupConfig","global", (client: WebsocketClient, query:
                 }
                 if(typeof postData.autoActivateInactiveSender === "boolean"){
                     next.autoActivateInactiveSender = postData.autoActivateInactiveSender;
+                }
+                if(typeof postData.allowSenderActivation === "boolean"){
+                    next.allowSenderActivation = postData.allowSenderActivation;
                 }
                 if(postData.ddns && typeof postData.ddns === "object"){
                     let d = postData.ddns;
@@ -1066,6 +1072,11 @@ server.addRoute("POST", "setupConfig","global", (client: WebsocketClient, query:
             settings.autoMulticast = { enabled: !!next.autoMulticast.enabled };
             settings.reconnectReceiversOnSenderChange = !!next.autoMulticast.reconnectReceiversOnSenderChange;
             settings.autoActivateInactiveSender = !!next.autoActivateInactiveSender;
+            // Live: the pages show or hide the buttons with the next state.
+            if(senderActivationAllowed(settings) !== (next.allowSenderActivation !== false)){
+                settings.allowSenderActivation = next.allowSenderActivation !== false;
+                crosspoint.settingsChanged();
+            }
 
             // Audio monitor toggle. When the operator just turned the feature
             // OFF, tear down any active producers immediately — don't wait

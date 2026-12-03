@@ -176,9 +176,6 @@ $cp-border: 1px solid transparent;
             padding:4px 36px 4px 30px;
             margin:0px (-$cp-sizePP) 0px (-$cp-sizePP);
             position:relative;
-            &.hidden {
-                color:theme('colors.neutral-500');
-            }
         }
 
         // Names are shortened in the MIDDLE, not at the end: twelve senders
@@ -235,14 +232,16 @@ $cp-border: 1px solid transparent;
                     display:flex;
                 }
             }
+            // Playing: the headphones stay, the rest of the bar only on hover.
+            &.cp-listening .cp-edit { display: flex; }
+            &.cp-listening:not(:hover) .cp-button-power { display: none; }
         }
 
         // The top entry of a block — a node strip, or a device that is its
         // own node — is set in bolder type, everything nested under it keeps
         // the normal weight and is stepped in. Grey backing only behind the
         // names (--cp-node-bg, --cp-dev-bg), never in the matrix.
-        // The strip carries a rename pencil (it renames the NMOS node, not a
-        // device) — hiding/disconnecting only makes sense per device.
+        // Renaming and hiding live on the Details page.
         // Three levels, three steps of type: the node is the biggest and
         // boldest, the device sits between, the flows are smallest and
         // quietest. Size AND contrast decrease together.
@@ -499,7 +498,7 @@ $cp-border: 1px solid transparent;
             // 24px INCLUDING padding, 2px of margin: 28px in total, exactly one
             // row. With content-box sizing plus 4px padding and 4px margin this
             // came to 40px and hung 8px out of the row — which is what made the
-            // rename / hide / disconnect buttons look misplaced at every level.
+            // activate / disconnect buttons look misplaced at every level.
             box-sizing: border-box;
             display:inline-block;
             width:$cp-size;
@@ -528,6 +527,18 @@ $cp-border: 1px solid transparent;
             &.cp-button-disconnect.cp-disconnect-off {
                 background-color: theme('colors.neutral-600');
                 svg { color: theme('colors.neutral-300'); }
+            }
+            // Headphones: neutral, green and red belong to the two above.
+            // Playing = inverted.
+            &.cp-button-listen {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                padding: 0;
+                background-color: theme('colors.neutral-600');
+                color: theme('colors.neutral-100');
+                svg { color: inherit; flex: 0 0 auto; }
+                &.is-active { background-color: theme('colors.base-content'); color: theme('colors.base-100'); }
             }
 
         }
@@ -1581,9 +1592,6 @@ html[data-theme="light"] {
     
             .cp-label {
                 color:theme('colors.neutral-900');
-                &.hidden {
-                    color:theme('colors.neutral-400');
-                }
             }
     
             
@@ -1595,6 +1603,11 @@ html[data-theme="light"] {
                 }
                 &.cp-button-disconnect {
                     background-color:theme('colors.red.800');
+                }
+                &.cp-button-listen {
+                    background-color: theme('colors.neutral-600');
+                    svg { color: inherit; }
+                    &.is-active { background-color: theme('colors.base-content'); }
                 }
                 &.cp-button-power { background-color: theme('colors.green.700'); }
                 &.cp-button-power.cp-power-off,
@@ -2046,6 +2059,40 @@ html[data-theme="light"] .crosspoint {
     .sd-v-warn { color: #f59e0b; }
     .sd-v-err  { color: #e21e1e; }
     .sd-v-mono { font-variant-numeric: tabular-nums; }
+}
+// Name of the sender / receiver (NameEditor), above the rest of the tab.
+.sd-name {
+    padding-bottom: 14px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid theme('colors.base-content / 12%');
+    .sd-error { margin-top: 6px; }
+}
+.sd-name-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 4px;
+    input {
+        flex: 1 1 200px;
+        min-width: 0;
+        height: 32px;
+        padding: 0 10px;
+        border: 1px solid theme('colors.base-content / 25%');
+        border-radius: 6px;
+        background-color: transparent;
+        font-size: 14px;
+    }
+}
+.sd-name-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    margin-top: 6px;
+    font-size: 12px;
+    color: theme('colors.base-content / 60%');
+    b { font-weight: 500; color: theme('colors.base-content / 85%'); }
+    button { text-decoration: underline; text-underline-offset: 2px; &:hover { color: theme('colors.base-content'); } }
 }
 .sd-note { font-size: 12px; opacity: 0.6; margin-top: 10px; }
 .sd-note-top { margin: 0 0 8px; }

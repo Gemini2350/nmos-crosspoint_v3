@@ -18,6 +18,15 @@ export interface MatchResult {
 }
 
 /**
+ * Does a request cover this flow? Named (by its number), always. As part of
+ * its device only while it is not hidden: the matrix never shows a hidden
+ * flow, so a click on the device must not switch it, nor take from it.
+ */
+export function requestCovers(flow: any, wholeDevice: boolean, num: any): boolean {
+    return wholeDevice ? !flow?.hidden : flow?.num == num;
+}
+
+/**
  * Pair every receiver flow with a sender flow.
  *
  * A receiver whose transport family no sender in the request offers is

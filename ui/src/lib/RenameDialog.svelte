@@ -13,7 +13,7 @@
 </script>
 
 <script lang="ts">
-    // Rename dialog of the Crosspoint and Details pages. The two ways to name
+    // Rename dialog of the Details page. The two ways to name
     // something sit side by side, so it is clear which one does what:
     //  - an alias in this crosspoint only ("changealias"), the device keeps
     //    its name;
@@ -22,7 +22,7 @@
     //    local alias then, so the device's own name is the one shown.
     import { tick } from "svelte";
     import { Icon, ComputerDesktop, ServerStack } from "svelte-hero-icons";
-    import ServerConnector from "./ServerConnector/ServerConnectorService";
+    import { saveAlias as postAlias, annotateName } from "./rename";
 
     let dialog: HTMLDialogElement;
     let input: HTMLInputElement;
@@ -47,21 +47,17 @@
         input.select();
     }
 
-    // The NMOS name typed back in means "no alias".
     function saveAlias(){
-        let v = value.trim();
-        ServerConnector.post("changealias", { id: t.id, alias: v === t.name ? "" : v });
+        postAlias(t.id, t.name, value);
         if(t.node){
             let n = nodeValue.trim();
             if(n === t.node.name){ n = ""; }
-            if(n !== (t.node.alias || "")){
-                ServerConnector.post("changealias", { id: "node_" + t.node.id, alias: n });
-            }
+            if(n !== (t.node.alias || "")){ postAlias("node_" + t.node.id, t.node.name, n); }
         }
         dialog.close();
     }
     function removeAlias(){
-        ServerConnector.post("changealias", { id: t.id, alias: "" });
+        postAlias(t.id, t.name, "");
         dialog.close();
     }
     // A refusal stays in the dialog with the device's own words.
@@ -70,10 +66,9 @@
         const label = reset ? null : value.trim();
         if(!reset && !label){ error = "Type a name first, or reset the name on the device."; return; }
         busy = true;
-        ServerConnector.post("annotate", { id: t.id, label }).then(()=>{
+        annotateName(t.id, label).then(()=>{
             busy = false;
             dialog.close();
-            ServerConnector.addFeedback({ message: reset ? "Name reset on the device (IS-13)" : "Name set on the device (IS-13)", level: "success" });
         }).catch((e: any)=>{
             busy = false;
             error = (e && e.message) ? e.message : "IS-13 annotation failed";

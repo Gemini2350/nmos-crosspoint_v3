@@ -5,12 +5,14 @@
       import { afterUpdate, onDestroy, onMount } from "svelte";
       import { createEventDispatcher } from 'svelte';
 
-      import { Icon, ChevronRight, ChevronDoubleUp, ChevronDoubleDown, ChevronDown, VideoCamera, Microphone, CodeBracketSquare, MagnifyingGlass,  SpeakerWave, Tv,Pencil, Eye, EyeSlash, LinkSlash, Power, InformationCircle, ExclamationTriangle, ExclamationCircle, Heart, ArrowPath } from "svelte-hero-icons";
+      import { Icon, ChevronRight, ChevronDoubleUp, ChevronDoubleDown, ChevronDown, VideoCamera, Microphone, CodeBracketSquare, MagnifyingGlass,  SpeakerWave, Tv, LinkSlash, Power, InformationCircle, ExclamationTriangle, ExclamationCircle, Heart, ArrowPath } from "svelte-hero-icons";
     import { getSearchTokens, tokenSearch, midSplit, transportFamily, transportsCompatible } from "../lib/functions";
     import MidLabel from "../lib/MidLabel.svelte";
-    import RenameDialog from "../lib/RenameDialog.svelte";
     import SenderDialog from "../lib/SenderDialog.svelte";
     import ReceiverDialog from "../lib/ReceiverDialog.svelte";
+    import AudioMonitorPlayer from "../lib/AudioMonitor/AudioMonitorPlayer.svelte";
+    import { senderSdp } from "../lib/AudioMonitor/senderSdp";
+    import Headphones from "../lib/AudioMonitor/Headphones.svelte";
     import ChannelMapDialog from "../lib/ChannelMapDialog.svelte";
     import { monitorStateName, monitorClassVal, monitorMsg } from "../lib/bcp008";
     import OverlayMenuService from "../lib/OverlayMenu/OverlayMenuService";
@@ -37,7 +39,6 @@
     const filterDefaults:any = {
       version:11338,
       showUnavailable:false,
-      showHidden: false,
       showVideo: true,
       showAudio: true,
       showData: true,
@@ -60,6 +61,7 @@
     // IS-07 values per flow id (server: publishEventState), empty while the
     // Event & Tally monitor is off.
     let syncEvents:Subject<any>;
+    let syncSetup:Subject<any>;
     let eventFlows:any = {};
     function liveClass(ev:any):string{
       return "cp-live cp-live-" + ev.kind + (ev.stale ? " cp-live-stale" : "");
@@ -386,6 +388,8 @@
         }
       }catch(e){}
 
+      syncSetup = ServerConnector.sync("setupConfig");
+      syncSetup.subscribe(setAudioMonitor);
       syncEvents = ServerConnector.sync("eventState");
       syncEvents.subscribe((obj:any)=>{ eventFlows = (obj && obj.flows) ? obj.flows : {}; });
       sync = ServerConnector.sync("crosspoint");
@@ -511,37 +515,20 @@
           });
         }
 
-        if(!filter.showHidden){
-          receivers = receivers.filter((dev)=>{
-            if(dev.hidden){
-              return false;
-            }
-            flowTypes.forEach((type)=>{
-              dev.receivers[type] = dev.receivers[type].filter((flow:any)=>{
-                if(flow.hidden){
-                  return false;
-                }
-                return true;
-              });
-            });
-            return true
+        // Hidden (the eye on the Details page): never in the matrix. A device
+        // of which nothing is left leaves the axis too.
+        const withoutHidden = (list:any[], side:"senders"|"receivers")=>list.filter((dev:any)=>{
+          if(dev.hidden) return false;
+          let before = 0, left = 0;
+          flowTypes.forEach((type)=>{
+            before += dev[side][type].length;
+            dev[side][type] = dev[side][type].filter((flow:any)=>!flow.hidden);
+            left += dev[side][type].length;
           });
-
-          senders = senders.filter((dev)=>{
-            if(dev.hidden){
-              return false;
-            }
-            flowTypes.forEach((type)=>{
-              dev.senders[type] = dev.senders[type].filter((flow:any)=>{
-                if(flow.hidden){
-                  return false;
-                }
-                return true;
-              });
-            });
-            return true;
-          });
-        }
+          return left > 0 || before === 0;
+        });
+        receivers = withoutHidden(receivers, "receivers");
+        senders = withoutHidden(senders, "senders");
 
         // Switched-off senders, from the Show menu. A device left without a
         // sender leaves the sender axis.
@@ -1180,6 +1167,8 @@
       try{ ServerConnector.unsync("crosspoint"); }catch(e){}
       try{ syncEvents && syncEvents.unsubscribe(); }catch(e){}
       try{ ServerConnector.unsync("eventState"); }catch(e){}
+      try{ syncSetup && syncSetup.unsubscribe(); }catch(e){}
+      try{ ServerConnector.unsync("setupConfig"); }catch(e){}
     });
 
  
@@ -1455,13 +1444,14 @@
       let s = parseSel(source);
       let d = parseSel(destination);
 
+      // As on the server (requestCovers): a whole device without what is hidden.
       let srcFlows:any[] = [];
       for(let dev of devices){
         if(dev.num > 0 && dev.num == s.deviceNum){
           for(let type in dev.senders){
             if(type == s.flowType || s.deviceOnly){
               for(let flow of dev.senders[type]){
-                if(flow.num == s.flowNum || s.deviceOnly){ srcFlows.push(flow); }
+                if(s.deviceOnly ? !flow.hidden : flow.num == s.flowNum){ srcFlows.push(flow); }
               }
             }
           }
@@ -1474,7 +1464,7 @@
           for(let type in dev.receivers){
             if(type == d.flowType || d.deviceOnly){
               for(let flow of dev.receivers[type]){
-                if(flow.num == d.flowNum || d.deviceOnly){ dstFlows.push(flow); }
+                if(d.deviceOnly ? !flow.hidden : flow.num == d.flowNum){ dstFlows.push(flow); }
               }
             }
           }
@@ -1809,12 +1799,6 @@
       return n === 1 ? "Disconnect the 1 running receiver of " + name : "Disconnect all " + n + " running receivers of " + name;
     }
 
-    function toggleHidden(id:string){
-      ServerConnector.post("togglehidden", {
-        id:id
-      }).finally(()=>{})
-    }
-
     // Receiver hover detail: the backend sums up the BCP-004-01 constraint
     // sets, one line each (capLimits, "\n"-separated). Empty = the device
     // publishes no capability information.
@@ -1845,6 +1829,8 @@
     // switched off in Setup, the status hearts disappear entirely (instead
     // of showing grey "unsupported" symbols everywhere).
     $: bcp008On = !sourceState || sourceState.bcp008Enabled !== false;
+    // Setup: senders may be activated and deactivated here.
+    $: senderActivation = !sourceState || sourceState.senderActivation !== false;
 
     // BCP-008 status helpers. Colour always reflects the CURRENT state —
     // the transition counters are history and only shown as numbers.
@@ -1905,6 +1891,26 @@
     // dialog (BCP-008 first when there is a monitor, stream, SDP, IS-08).
     // The receiver dialog disconnects the way the matrix does and opens the
     // device's whole Channel Map window.
+    // ----- Audio monitor (headphones, as on the Details page) -----
+    // One sender at a time; the button is there only while the monitor is
+    // on in Setup, and turning it off there closes the player.
+    let audioMonitorEnabled = false;
+    let listening:{ id:string, sdp:string, title:string } | null = null;
+    function setAudioMonitor(obj:any){
+      if(!obj || !obj.audioMonitor || typeof obj.audioMonitor.enabled !== "boolean") return;
+      audioMonitorEnabled = obj.audioMonitor.enabled;
+      if(!audioMonitorEnabled){ listening = null; }
+    }
+    async function toggleListen(flow:any){
+      if(listening && listening.id === flow.id){ listening = null; return; }
+      const sdp = await senderSdp(flow);
+      if(!sdp){
+        ServerConnector.addFeedback({ message: "No SDP available for this sender yet", level: "error" });
+        return;
+      }
+      listening = { id: flow.id, sdp, title: flow.alias || flow.name };
+    }
+
     let senderDialog:SenderDialog;
     let receiverDialog:ReceiverDialog;
     let cmDialog:ChannelMapDialog;
@@ -1922,29 +1928,6 @@
     }
 
 
-    // ----- Rename (RenameDialog: alias here, or with IS-13 on the device) -----
-    let renameDialog:RenameDialog;
-    function editFlowLabel(flow:any, kind:"sender"|"receiver"){
-      renameDialog.open({ id: flow.id, kind, name: flow.name, alias: flow.alias, annotatable: !!flow.annotatable });
-    }
-
-    // A device row of a single-device node reads "<Node> - <Device>", so the
-    // dialog offers BOTH names: the device alias and the node name itself
-    // (the latter is stored per node id and shows up on every page).
-    function editDevLabel(dev:any){
-      renameDialog.open({ id: dev.id, kind: "device", name: dev.name, alias: dev.alias, annotatable: !!dev.annotatable,
-        node: dev.nodeId ? { id: dev.nodeId, name: dev.nodeLabelRaw || dev.nodeLabel || "", alias: dev.nodeAlias || "" } : undefined });
-    }
-
-    // Renaming a node strip renames the NMOS NODE, not a device: the server
-    // keeps those aliases per node id ("node_<id>", state/nodeAliases.json)
-    // and every page — Details included — picks the new name up from there.
-    function editNodeLabel(dev:any){
-      if(!dev || !dev.nodeId){ return; }
-      let name = dev.nodeLabelRaw || dev.displayLabel;
-      renameDialog.open({ id: "node_" + dev.nodeId, kind: "node", name, alias: dev.nodeAlias || name,
-        annotatable: Array.isArray(sourceState?.annotatableNodes) && sourceState.annotatableNodes.includes(dev.nodeId) });
-    }
 
 
 
@@ -2000,7 +1983,6 @@
           <fieldset>
             <legend>Options</legend>
             <label><input type="checkbox" class="toggle toggle-info toggle-sm" bind:checked={filter.showUnavailable} on:change={()=>changeFilter()}/><span>Unavailable</span></label>
-            <label><input type="checkbox" class="toggle toggle-info toggle-sm" bind:checked={filter.showHidden} on:change={()=>changeFilter()}/><span>Hidden</span></label>
             <label><input type="checkbox" class="toggle toggle-info toggle-sm" bind:checked={filter.showInactive} on:change={()=>changeFilter()}/><span>Inactive senders</span></label>
           </fieldset>
           <fieldset>
@@ -2085,19 +2067,12 @@
                           on:drop={(e)=>dndDrop(e, dndT)} on:dragend={dndEnd}
                           on:click={()=>{ dev.isNode ? toggleExpandNode("senders", dev.nodeKey) : toggleExpandSender(dev.id); }}><!--
                         --><span class="cp-expand"><Icon src={ChevronRight}></Icon></span><!--
-                        --><span class="cp-label {(dev.hidden?"hidden":"")}" use:nameTooltip={deviceRowLabel(dev, inStrip)}><!--
+                        --><span class="cp-label" use:nameTooltip={deviceRowLabel(dev, inStrip)}><!--
                         -->{#if labelNodePart(dev, inStrip)}<MidLabel nodePart={labelNodePart(dev, inStrip)} text={labelRestPart(dev, inStrip)} />{:else}<MidLabel text={deviceRowLabel(dev, inStrip)} />{/if}<!--
                         -->{#if dev.monitorSummaryTx && dev.monitorSummaryTx.worst >= 2}<span class={"cp-mon " + (dev.monitorSummaryTx.worst === 3 ? "cp-mon-err" : "cp-mon-warn")}
                               use:OverlayMenuService.tooltip
                               data-tooltip={"BCP-008: " + dev.monitorSummaryTx.count + (dev.monitorSummaryTx.count === 1 ? " sender " : " senders ") + (dev.monitorSummaryTx.worst === 3 ? "unhealthy" : "partially healthy")}>{dev.monitorSummaryTx.count}</span>{/if}<!--
-                        --><span class="cp-edit">
-                          {#if dev.isNode}
-                            {#if dev.nodeId}<span on:click={(e)=>{e.stopPropagation(); editNodeLabel(dev);}} class="cp-button cp-button-edit" use:OverlayMenuService.tooltip data-tooltip="rename node"><Icon src={Pencil}></Icon></span>{/if}
-                          {:else}
-                            <span on:click={(e)=>{e.stopPropagation(); editDevLabel(dev);}} class="cp-button cp-button-edit" use:OverlayMenuService.tooltip data-tooltip="rename"><Icon src={Pencil}></Icon></span>
-                            <span on:click={(e)=>{e.stopPropagation(); toggleHidden(dev.id);}} class="cp-button cp-button-visible" use:OverlayMenuService.tooltip data-tooltip="toggle hidden"><Icon src={(dev.hidden ? Eye : EyeSlash)}></Icon></span>
-                          {/if}
-                        </span></span><!--
+                        --></span><!--
                         --><span class="cp-type-spacer"></span><!--
                       --></th>
                       {#if isSenderExpanded(dev.id)}
@@ -2105,11 +2080,10 @@
                           {#each dev.senders[type] as flow}
                             <th class="cp-flow" class:cp-grp={inStrip}><!--
                               --><span class="cp-expand"></span><!--
-                              --><span class="cp-label {(flow.hidden?"hidden":"")}" class:cp-has-live={!!eventFlows[flow.id]} use:nameTooltip={flow.alias}><MidLabel text={flow.alias} /><!--
+                              --><span class="cp-label" class:cp-has-live={!!eventFlows[flow.id]} class:cp-listening={listening?.id === flow.id} use:nameTooltip={flow.alias}><MidLabel text={flow.alias} /><!--
                                 --><span class="cp-edit">
-                                  <span on:click={()=>editFlowLabel(flow, "sender")} class="cp-button cp-button-edit" use:OverlayMenuService.tooltip data-tooltip="rename"><Icon src={Pencil}></Icon></span>
-                                  <span on:click={()=>toggleHidden(flow.id)} class="cp-button cp-button-visible" use:OverlayMenuService.tooltip data-tooltip="toggle hidden"><Icon src={(flow.hidden ? Eye : EyeSlash)}></Icon></span>
-                                  <span on:click={()=>activate(dev,flow, flow.active)} class="cp-button cp-button-power" class:cp-power-off={!flow.active} use:OverlayMenuService.tooltip data-tooltip={flow.active ? "Active – click to deactivate" : "Inactive – click to activate"}><Icon src={Power}></Icon></span>
+                                  {#if audioMonitorEnabled && flow.type === "audio"}<span on:click={()=>toggleListen(flow)} class="cp-button cp-button-listen" class:is-active={listening?.id === flow.id} use:OverlayMenuService.tooltip data-tooltip={listening?.id === flow.id ? "Stop listening" : "Listen (audio monitor)"}><Headphones /></span>{/if}
+                                  {#if senderActivation}<span on:click={()=>activate(dev,flow, flow.active)} class="cp-button cp-button-power" class:cp-power-off={!flow.active} use:OverlayMenuService.tooltip data-tooltip={flow.active ? "Active – click to deactivate" : "Inactive – click to activate"}><Icon src={Power}></Icon></span>{/if}
                                 </span><!--
                                 -->{#if eventFlows[flow.id]}<span class={liveClass(eventFlows[flow.id])}>{#if eventFlows[flow.id].kind !== "val"}<span class="cp-live-dot"></span>{/if}<span class="cp-live-text">{eventFlows[flow.id].text}</span></span>{/if}<!--
                                 --></span><!--
@@ -2144,18 +2118,12 @@
                       on:drop={(e)=>dndDrop(e, dndItem("receivers", rg, dev, inStrip))} on:dragend={dndEnd}
                       on:click={()=>{ dev.isNode ? toggleExpandNode("receivers", dev.nodeKey) : toggleExpandReceiver(dev.id); }}><!--
                     --><span class="cp-expand"><Icon src={ChevronRight}></Icon></span><!--
-                    --><span class="cp-label {(dev.hidden?"hidden":"")}" use:nameTooltip={deviceRowLabel(dev, inStrip)}><!--
+                    --><span class="cp-label" use:nameTooltip={deviceRowLabel(dev, inStrip)}><!--
                     -->{#if labelNodePart(dev, inStrip)}<MidLabel nodePart={labelNodePart(dev, inStrip)} text={labelRestPart(dev, inStrip)} />{:else}<MidLabel text={deviceRowLabel(dev, inStrip)} />{/if}<!--
                     --><!--
-                        --><span class="cp-edit">
-                          {#if dev.isNode}
-                            {#if dev.nodeId}<span on:click={(e)=>{e.stopPropagation(); editNodeLabel(dev);}} class="cp-button cp-button-edit" use:OverlayMenuService.tooltip data-tooltip="rename node"><Icon src={Pencil}></Icon></span>{/if}
-                          {:else}
-                            <span on:click={(e)=>{e.stopPropagation(); editDevLabel(dev);}} class="cp-button cp-button-edit" use:OverlayMenuService.tooltip  data-tooltip="rename"><Icon src={Pencil}></Icon></span>
-                            <span on:click={(e)=>{e.stopPropagation(); toggleHidden(dev.id);}} class="cp-button cp-button-visible" use:OverlayMenuService.tooltip data-tooltip="toggle hidden"><Icon src={(dev.hidden ? Eye : EyeSlash)}></Icon></span>
-                            <span on:click={(e)=>{e.stopPropagation(); connect(null, null, dev,null);}} class="cp-button cp-button-disconnect" class:cp-disconnect-off={!dev.receiversActive} use:OverlayMenuService.tooltip data-tooltip={disconnectDeviceTip(dev, deviceRowLabel(dev, inStrip))}><Icon src={LinkSlash}></Icon></span>
-                          {/if}
-                        </span><!--
+                        -->{#if !dev.isNode}<span class="cp-edit">
+                          <span on:click={(e)=>{e.stopPropagation(); connect(null, null, dev,null);}} class="cp-button cp-button-disconnect" class:cp-disconnect-off={!dev.receiversActive} use:OverlayMenuService.tooltip data-tooltip={disconnectDeviceTip(dev, deviceRowLabel(dev, inStrip))}><Icon src={LinkSlash}></Icon></span>
+                        </span>{/if}<!--
                     --></span><!--
                     -->{#if dev.monitorSummaryRx && dev.monitorSummaryRx.worst >= 2}<span class={"cp-mon " + (dev.monitorSummaryRx.worst === 3 ? "cp-mon-err" : "cp-mon-warn")}
                           use:OverlayMenuService.tooltip
@@ -2203,10 +2171,8 @@
                     <tr class="cp-flow" class:cp-grp={inStrip}>
                       <td class="cp-line-stick">
                         <span class="cp-expand"></span><!--
-                        --><span class="cp-label {(flow.hidden?"hidden":"")}" class:cp-has-live={!!eventFlows[flow.id]} use:nameTooltip={flow.alias}><MidLabel text={flow.alias} /><!--
+                        --><span class="cp-label" class:cp-has-live={!!eventFlows[flow.id]} use:nameTooltip={flow.alias}><MidLabel text={flow.alias} /><!--
                         --><span class="cp-edit">
-                          <span on:click={()=>editFlowLabel(flow, "receiver")} class="cp-button cp-button-edit" use:OverlayMenuService.tooltip  data-tooltip="rename"><Icon src={Pencil}></Icon></span>
-                          <span on:click={()=>toggleHidden(flow.id)} class="cp-button cp-button-visible" use:OverlayMenuService.tooltip  data-tooltip="toggle hidden"><Icon src={(flow.hidden ? Eye : EyeSlash)}></Icon></span>
                           <span on:click={()=>connect(null, null, dev,flow)} class="cp-button cp-button-disconnect" class:cp-disconnect-off={!flow.active} use:OverlayMenuService.tooltip data-tooltip={disconnectTip(flow)}><Icon src={LinkSlash}></Icon></span>
                         </span><!--
                         -->{#if eventFlows[flow.id]}<span class={liveClass(eventFlows[flow.id])}>{#if eventFlows[flow.id].kind !== "val"}<span class="cp-live-dot"></span>{/if}<span class="cp-live-text">{eventFlows[flow.id].text}</span></span>{/if}<!--
@@ -2267,7 +2233,6 @@
     </div>
 
 
-    <RenameDialog bind:this={renameDialog} />
 
     <!-- Crosspoint-wide counter reset. Two buttons, because "all receivers"
        and "all senders" are the two questions that actually come up. -->
@@ -2291,6 +2256,11 @@
     </div>
   </dialog>
 
+  {#if listening}
+    {#key listening.id}
+      <AudioMonitorPlayer senderId={listening.id} sdp={listening.sdp} dock title={listening.title} onClose={()=>{ listening = null; }} />
+    {/key}
+  {/if}
   <SenderDialog bind:this={senderDialog} state={sourceState} {bcp008On} />
 
   <ReceiverDialog bind:this={receiverDialog} state={sourceState} {bcp008On}
