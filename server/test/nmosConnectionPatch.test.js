@@ -93,13 +93,32 @@ test("switching a non-RTP sender on or off sends no RTP parameters", () => {
     }
 });
 
-test("switching an RTP sender sets rtp_enabled on every leg", () => {
+test("switching an RTP sender on sets rtp_enabled on every leg", () => {
     assert.deepEqual(p.buildSenderEnablePatch("urn:x-nmos:transport:rtp.mcast", 2, false).transport_params,
         [{ rtp_enabled: true }, { rtp_enabled: true }]);
-    assert.deepEqual(p.buildSenderEnablePatch("urn:x-nmos:transport:rtp", 0, true).transport_params,
-        [{ rtp_enabled: false }]);
     assert.deepEqual(p.buildSenderEnablePatch("urn:x-nmos:transport:rtp.ucast", 1, false).transport_params,
         [{ rtp_enabled: true }]);
+});
+
+test("the number of legs unknown: no transport_params rather than a wrong number", () => {
+    assert.equal(p.buildSenderEnablePatch("urn:x-nmos:transport:rtp", 0, false).transport_params, undefined);
+});
+
+test("switching a sender off is master_enable alone, the legs stay as they are", () => {
+    const patch = p.buildSenderEnablePatch("urn:x-nmos:transport:rtp.mcast", 2, true);
+    assert.equal(patch.master_enable, false);
+    assert.equal(patch.transport_params, undefined);
+});
+
+test("the legs of a PATCH are those of IS-05, not of IS-04 interface_bindings", () => {
+    const active = (n) => ({ transport_params: Array.from({ length: n }, () => ({})) });
+    assert.equal(p.legCountOf(active(2), ["en20"]), 2);
+    assert.equal(p.legCountOf(active(1), ["a", "b"]), 1);
+    assert.equal(p.legCountOf(undefined, ["a", "b"]), 2);
+    assert.equal(p.legCountOf({ transport_params: [] }, ["a"]), 1);
+    assert.equal(p.legCountOf(null, null), 0);
+    assert.equal(p.legCountOf([{}, {}], ["en20"]), 2);   // /constraints
+    assert.equal(p.legCountOf([], ["a"]), 1);
 });
 
 test("only RTP multicast senders take a multicast lease", () => {

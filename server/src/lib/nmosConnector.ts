@@ -25,7 +25,7 @@ import * as jsonpatch from 'fast-json-patch';
 
 import * as sdpTransform from 'sdp-transform';
 import { CrosspointAbstraction, CrosspointConnectionSenderInfo } from "./crosspointAbstraction";
-import { MxlEndpoint, SR_CTRL_TYPES, TRANSPORT_MXL, selectControlHrefs, transportKind, joinHref, mxlEndpointFromActive, resolvedMxlEndpoint, buildMxlReceiverPatch, buildMxlDisconnectPatch, buildRtpTransportParams, buildSenderEnablePatch, usesMulticastLease, hasRtpDestination, isIs07Kind, is07EndpointFromActive, buildIs07ReceiverPatch, buildIs07DisconnectPatch } from "./nmosConnectionPatch";
+import { MxlEndpoint, SR_CTRL_TYPES, TRANSPORT_MXL, selectControlHrefs, transportKind, joinHref, mxlEndpointFromActive, resolvedMxlEndpoint, buildMxlReceiverPatch, buildMxlDisconnectPatch, buildRtpTransportParams, buildSenderEnablePatch, legCountOf, usesMulticastLease, hasRtpDestination, isIs07Kind, is07EndpointFromActive, buildIs07ReceiverPatch, buildIs07DisconnectPatch } from "./nmosConnectionPatch";
 import { MulticastLeaseManager } from "./multicastLeaseManager";
 import { sameStream } from "./senderAlias";
 import { LeaseRetryGate } from "./leaseRetry";
@@ -860,7 +860,7 @@ export class NmosRegistryConnector {
                 removed.forEach((id)=>{ try{ DdnsService.instance?.removeNode(id).catch(()=>{}); }catch(e){} });
             }
             if(type === "receivers"){
-                removed.forEach((id)=>{ delete this.nmosState.receiverActiveData[id]; this.mxlRepatched.delete(id); this.mxlRetry.delete(id); });
+                removed.forEach((id)=>{ delete this.nmosState.receiverActiveData[id]; this.receiverLegs.delete(id); this.mxlRepatched.delete(id); this.mxlRetry.delete(id); });
             }
             if(type === "senders"){
                 removed.forEach((id)=>{ this.mxlSenders.delete(id); this.mxlPendingFrom.delete(id); this.senderActiveOrder.forget(id); });
@@ -1280,7 +1280,12 @@ export class NmosRegistryConnector {
                                 }catch(e){}
                             }
                         }).catch(e=>{
-                            SyncLog.log("warn", "NMOS", "Can not get SDP File for Flow: " + label + " ( ID: " + senderId +" )")
+                            // IS-05 lets a sender that is switched off answer
+                            // 404 here (/transportfile), so only a running
+                            // one without an SDP is worth a warning.
+                            if(this.nmosState.senders?.[senderId]?.subscription?.active === false) return;
+                            SyncLog.log("warn", "NMOS", "Can not get SDP File for Flow: " + label + " ( ID: " + senderId +" ) " +
+                                failedBecause(e?.response?.status, e?.response?.data, e?.code || e?.message));
                         });
                     }
                 }
@@ -2079,6 +2084,32 @@ export class NmosRegistryConnector {
         return null;
     }
 
+    // Legs of an RTP receiver, from its /constraints: read once, until its
+    // device changes in the registry. The promise is what is kept, so two
+    // switches in a row wait for the same answer and stay in order.
+    private receiverLegs: Map<string, { version:string, count:Promise<number> }> = new Map();
+    private async receiverLegCount(device:any, receiver:any, receiverId:string):Promise<number>{
+        const version = "" + device?.version;
+        let known = this.receiverLegs.get(receiverId);
+        if(!known || known.version !== version){
+            known = { version, count: this.readReceiverConstraints(device, receiver, receiverId).then((c)=>{
+                const n = legCountOf(c, null), bindings = (receiver.interface_bindings || []).length;
+                if(n > 0 && n !== bindings){
+                    SyncLog.log("verbose", "NMOS Connect", "Receiver " + receiverId + " has " + n + " leg(s) in IS-05, but IS-04 interface_bindings lists " + bindings + " interface(s).");
+                }
+                return n;
+            }) };
+            this.receiverLegs.set(receiverId, known);
+        }
+        const count = await known.count;
+        if(count === 0){
+            // Not readable: what else is known, and ask again next time.
+            if(this.receiverLegs.get(receiverId) === known){ this.receiverLegs.delete(receiverId); }
+            return legCountOf(this.nmosState.receiverActiveData?.[receiverId], receiver.interface_bindings);
+        }
+        return count;
+    }
+
     /** What IS-04 says about an event sender: the source of its flow and
      *  its device's Events API (urn:x-nmos:control:events). */
     is07Fallback(senderId:string):{ sourceId?:string, eventsHref?:string }{
@@ -2219,7 +2250,7 @@ export class NmosRegistryConnector {
                 patch = buildIs07ReceiverPatch(patch.sender_id ?? null, senderInfo.is07, constraints, (receiver.interface_bindings || []).length);
             }
         }else{
-        let receiverLegCount = receiver.interface_bindings.length;
+        let receiverLegCount = await this.receiverLegCount(device, receiver, receiverId);
         if(senderInfo.senderId == "disconnect" || senderInfo.transport == "rtp.mcast" || senderInfo.transport == "rtp"){
             patch.transport_params = buildRtpTransportParams(receiverLegCount, sdpLegs, senderInfo.senderId == "disconnect");
         }else if(isIs07Kind(senderInfo.transport)){
@@ -2308,20 +2339,8 @@ export class NmosRegistryConnector {
             let device = this.nmosState.devices[sender.device_id];
             let controlHrefs = this.is05Hrefs(device);
 
-            // Determine number of legs: prefer interface_bindings, otherwise
-            // fall back to whatever the sender currently advertises in its
-            // active transport_params; default to 1 leg.
-            let legCount = 1;
-            try{
-                if(Array.isArray(sender.interface_bindings) && sender.interface_bindings.length > 0){
-                    legCount = sender.interface_bindings.length;
-                }else{
-                    let activeData = (this.nmosState as any).senderActiveData?.[senderId];
-                    if(activeData && Array.isArray(activeData.transport_params) && activeData.transport_params.length > 0){
-                        legCount = activeData.transport_params.length;
-                    }
-                }
-            }catch(e){}
+            // Only the sender's own IS-05 knows its legs here, see legCountOf.
+            let legCount = legCountOf((this.nmosState as any).senderActiveData?.[senderId], null);
             let patch:any = buildSenderEnablePatch(sender.transport, legCount, disable);
 
 
@@ -2331,7 +2350,7 @@ export class NmosRegistryConnector {
                     patchHref = joinHref(href, "single/senders/" + senderId + "/staged");
                     return axios.patch(patchHref, patch, deviceRequest(30000));
                 });
-                SyncLog.log("success", "nmos", "Successfully enabled: "+senderId, {href:patchHref, data:patch, status:result?.status, response:result?.data})
+                SyncLog.log("success", "nmos", "Successfully " + (disable ? "disabled" : "enabled") + ": "+senderId, {href:patchHref, data:patch, status:result?.status, response:result?.data})
             }catch(e:any){
                 if(allUnreachable(e)){
                     SyncLog.log("error", "nmos", "Sender "+senderId+": Connection API unreachable.", {controlHrefs, tried:e.tried, patch});
@@ -2495,18 +2514,7 @@ export class NmosRegistryConnector {
             let device = this.nmosState.devices[sender.device_id];
             let controlHrefs = this.is05Hrefs(device);
 
-            // Determine number of legs the sender actually advertises.
-            let legCount = 1;
-            try{
-                if(Array.isArray(sender.interface_bindings) && sender.interface_bindings.length > 0){
-                    legCount = sender.interface_bindings.length;
-                }else{
-                    let activeData = (this.nmosState as any).senderActiveData?.[senderId];
-                    if(activeData && Array.isArray(activeData.transport_params) && activeData.transport_params.length > 0){
-                        legCount = activeData.transport_params.length;
-                    }
-                }
-            }catch(e){}
+            let legCount = legCountOf((this.nmosState as any).senderActiveData?.[senderId], sender.interface_bindings);
             if(legCount < 1){ legCount = 1; }
 
             // Also stretch the array if the requested index demands it

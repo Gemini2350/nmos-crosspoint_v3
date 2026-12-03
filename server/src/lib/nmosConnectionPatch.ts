@@ -114,11 +114,32 @@ export function buildMxlDisconnectPatch(): any {
 }
 
 /**
+ * How many legs a PATCH's transport_params must have. IS-05 (Behaviour - RTP
+ * Transport Type): "MUST have the same number of array elements (or 'legs') as
+ * specified in the constraints". `is05` is the resource's own /constraints or
+ * /active, both have that number; IS-04 interface_bindings only SHOULD list
+ * one interface per leg, so it is what is left when neither was read. 0 =
+ * nothing known.
+ */
+export function legCountOf(is05: any, interfaceBindings: any): number {
+    if (Array.isArray(is05) && is05.length > 0) return is05.length;
+    if (Array.isArray(is05?.transport_params) && is05.transport_params.length > 0) return is05.transport_params.length;
+    return Array.isArray(interfaceBindings) ? interfaceBindings.length : 0;
+}
+
+/**
  * The staged PATCH switching a sender on or off without changing where it
- * sends. An RTP sender gets rtp_enabled on every leg. Any other sender gets no
- * transport_params: rtp_enabled is not one of its parameters (MXL, WebSocket,
- * MQTT), and a device answers a parameter outside its constraints with 400.
- * Takes the IS-04 transport URN.
+ * sends. Off is master_enable alone: it stops the whole sender, every leg
+ * (IS-05: "senders should not transmit any media streams"), and rtp_enabled
+ * stays what it is per leg. On sets rtp_enabled on every leg of an RTP sender
+ * as well, or a sender whose legs were switched off before -- by this
+ * crosspoint up to 4.91, too -- would be on and still send nothing.
+ *
+ * `legCount` is the number of legs its IS-05 /active has; 0 (not read) leaves
+ * transport_params out rather than sending a wrong number. Any other sender
+ * gets none: rtp_enabled is not one of its parameters (MXL, WebSocket, MQTT),
+ * and a device answers a parameter outside its constraints with 400. Takes
+ * the IS-04 transport URN.
  */
 export function buildSenderEnablePatch(transport: string, legCount: number, disable: boolean): any {
     const patch: any = {
@@ -126,10 +147,8 @@ export function buildSenderEnablePatch(transport: string, legCount: number, disa
         master_enable: !disable,
         activation: { mode: "activate_immediate" },
     };
-    if (!transportKind(transport).startsWith("rtp")) return patch;
-    patch.transport_params = [];
-    for (let i = 0; i < Math.max(1, legCount); i++) {
-        patch.transport_params.push({ rtp_enabled: !disable });
+    if (!disable && legCount > 0 && transportKind(transport).startsWith("rtp")) {
+        patch.transport_params = Array.from({ length: legCount }, () => ({ rtp_enabled: true }));
     }
     return patch;
 }
