@@ -1,8 +1,27 @@
 /*
- * AMWA BCP-002-02 (Asset Distinguishing Information): what a Node or Device
- * says about itself in its IS-04 tags. Only these tags count -- nothing is
- * guessed from labels, descriptions or vendor-specific tags.
+ * Manufacturer and product of a Node or Device, as it says itself:
+ *  - AMWA BCP-002-02 (Asset Distinguishing Information), IS-04 tags;
+ *  - the NcDeviceManager of its IS-12 device model (MS-05-02), read by the
+ *    BCP-008 client over the connection it has anyway.
+ * The tags come first, the device model fills what they leave out. Nothing
+ * is guessed from labels, descriptions or vendor-specific tags.
  */
+
+/** From NcDeviceManager: manufacturer (3p2), product (3p3), serialNumber (3p4). */
+export interface DeviceManagerInfo {
+    manufacturer: string;
+    product: string;
+    revision: string;
+    serial: string;
+}
+
+/** The raw property values; null when they name neither manufacturer nor
+ *  product. A property the device does not answer is undefined. */
+export function deviceManagerInfo(manufacturer: any, product: any, serial: any): DeviceManagerInfo | null {
+    const str = (v: any) => (typeof v === "string" ? v.trim() : "");
+    const i = { manufacturer: str(manufacturer?.name), product: str(product?.name), revision: str(product?.revisionLevel), serial: str(serial) };
+    return i.manufacturer || i.product ? i : null;
+}
 
 const PREFIX = "urn:x-nmos:tag:asset:";
 
@@ -23,9 +42,10 @@ function value(tags: any, name: string): string {
     return "";
 }
 
-/** null when the resource names neither manufacturer nor product. */
-export function assetInfo(tags: any): AssetInfo | null {
-    const manufacturer = value(tags, "manufacturer"), product = value(tags, "product");
+/** null when nothing names manufacturer or product. */
+export function assetInfo(tags: any, model: DeviceManagerInfo | null = null): AssetInfo | null {
+    const manufacturer = value(tags, "manufacturer") || model?.manufacturer || "";
+    const product = value(tags, "product") || model?.product || "";
     if (!manufacturer && !product) return null;
     const lines: string[] = [];
     const add = (k: string, v: string) => { if (v) lines.push(k + ": " + v); };
@@ -33,5 +53,7 @@ export function assetInfo(tags: any): AssetInfo | null {
     add("Product name", product);
     add("Instance", value(tags, "instance-id"));
     add("Function", value(tags, "function"));
+    add("Revision", model?.revision || "");
+    add("Serial number", model?.serial || "");
     return { text: [manufacturer, product].filter((x) => !!x).join(" · "), tooltip: lines.join("\n") };
 }

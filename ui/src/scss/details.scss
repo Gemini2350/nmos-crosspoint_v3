@@ -118,7 +118,7 @@ $det-color-data:  theme('colors.blue.500');
         text-overflow: ellipsis;
     }
 
-    // Manufacturer · product name (BCP-002-02), gives way before the title.
+    // Manufacturer · product name (assetInfo.ts), gives way before the title.
     .det-asset {
         flex: 0 10 auto;
         min-width: 0;

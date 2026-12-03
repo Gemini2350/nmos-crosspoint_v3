@@ -18,3 +18,18 @@ test("one of the two is enough, neither is nothing", () => {
 test("nothing is guessed from other tags", () => {
     assert.equal(assetInfo({ "urn:x-nmos:tag:stsn:discovery": ["stsn:vendor:merging", "stsn:product:HAPI_MkII"] }), null);
 });
+
+const { deviceManagerInfo } = require("../dist/lib/assetInfo.js");
+const model = deviceManagerInfo({ name: "ACME", organizationId: null }, { name: "Box 1", key: "b1", revisionLevel: "2.3" }, "SN-7");
+
+test("the IS-12 device manager names manufacturer, product, revision and serial", () => {
+    assert.equal(assetInfo({}, model).text, "ACME · Box 1");
+    assert.equal(assetInfo({}, model).tooltip, "Manufacturer: ACME\nProduct name: Box 1\nRevision: 2.3\nSerial number: SN-7");
+    assert.equal(deviceManagerInfo(undefined, { name: "Box 1" }, undefined).product, "Box 1");
+    for (const a of [[undefined, undefined, "SN"], [{ name: "" }, { name: " " }, ""], [null, null, null], ["ACME", "Box", "x"]]) assert.equal(deviceManagerInfo(...a), null);
+});
+
+test("the BCP-002-02 tags come first, the device model fills the gaps", () => {
+    const a = assetInfo({ [T + "manufacturer/v1.0"]: ["Acme Inc."] }, model);
+    assert.equal(a.text, "Acme Inc. · Box 1");
+});

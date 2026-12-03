@@ -29,6 +29,7 @@
 
 import * as WebSocket from "ws";
 import { SyncLog } from "./syncLog";
+import { deviceManagerInfo, DeviceManagerInfo } from "./assetInfo";
 
 export interface MonitorStatus {
     status: number;        // NcOverallStatus 0..3 (see above)
@@ -67,6 +68,11 @@ const PROP_TOUCHPOINTS = { level: 1, index: 7 };           // NcObject.touchpoin
 const PROP_BLOCK_MEMBERS = { level: 2, index: 2 };         // NcBlock.members (2p1 is enabled)
 const PROP_OVERALL_STATUS = { level: 3, index: 1 };        // NcStatusMonitor.overallStatus
 const PROP_OVERALL_STATUS_MESSAGE = { level: 3, index: 2 };// NcStatusMonitor.overallStatusMessage
+
+// NcDeviceManager: who made the device (shown on the Details page).
+const PROP_MANUFACTURER  = { level: 3, index: 2 };
+const PROP_PRODUCT       = { level: 3, index: 3 };
+const PROP_SERIAL_NUMBER = { level: 3, index: 4 };
 
 // The four status domains, identical property layout on NcReceiverMonitor
 // and NcSenderMonitor (only the semantics of 4p4/4p11 differ). Verified
@@ -130,6 +136,12 @@ function classIdIsBlock(classId: any): boolean {
         && classId[0] === 1 && classId[1] === 1;
 }
 
+// NcDeviceManager and subclasses: classId prefix [1,3,1].
+function classIdIsDeviceManager(classId: any): boolean {
+    return Array.isArray(classId) && classId.length >= 3
+        && classId[0] === 1 && classId[1] === 3 && classId[2] === 1;
+}
+
 // MS-05-02 NcMethodStatus uses HTTP-like codes: 200 Ok, 298/299 deprecation
 // warnings (value still valid), 4xx/5xx errors. Some early implementations
 // answered 0 for Ok — accept both.
@@ -170,6 +182,7 @@ class DeviceMonitorConnection {
         public deviceId: string,
         private urls: string[],
         private onStatus: (flowId: string, st: MonitorStatus | null) => void,
+        private onAsset: (info: DeviceManagerInfo) => void,
     ) {
         this.key = urls.join(" ");
         this.connect();
@@ -202,6 +215,7 @@ class DeviceMonitorConnection {
             this.openedNow = false;
             ws.on("open", () => {
                 this.openedNow = true;
+                this.assetRead = false;
                 if (this.workingIdx !== this.idx && (this.workingIdx >= 0 || this.idx !== 0)) {
                     const skipped = this.urls.filter((u, i) => i !== this.idx).join(", ");
                     SyncLog.log("info", "BCP-008", "Connected to " + this.url + " (" + skipped + " not reachable).");
@@ -438,6 +452,9 @@ class DeviceMonitorConnection {
                 (membersResult?.errorMessage ? " — " + membersResult.errorMessage : "") +
                 (membersResult && statusOk(membersResult.status) && !Array.isArray(membersResult.value) ? ", value is not an array" : "") + ")");
         }
+        // Beside the monitors, not before them: a device that never answers
+        // these must not hold up its status.
+        this.readDeviceManager(membersResult.value).catch(() => {});
         const monitorDescs = membersResult.value.filter((d: any) => classIdIsStatusMonitor(d?.classId));
         // ALWAYS merge in a manual walk of the nested blocks. Devices that
         // ignore `recurse: true` answer with the direct children only — and
@@ -512,6 +529,24 @@ class DeviceMonitorConnection {
       } finally {
         this.discovering = false;
       }
+    }
+
+    // Manufacturer, product and serial number never change while a device
+    // runs: read once per connection, not with every re-discovery. MS-05-02
+    // puts the managers into the root block. Each property is optional here:
+    // a device that does not answer one still shows the others.
+    private assetRead = false;
+    private async readDeviceManager(rootMembers: any[]) {
+        if (this.assetRead) return;
+        const d = rootMembers.find((m: any) => classIdIsDeviceManager(m?.classId) && typeof m.oid === "number");
+        if (!d) return;
+        this.assetRead = true;                               // reset by the next connection
+        const ws = this.ws;
+        const get = async (id: { level: number, index: number }) => {
+            try { return await this.getProperty(d.oid, id); } catch (e) { return undefined; }
+        };
+        const info = deviceManagerInfo(await get(PROP_MANUFACTURER), await get(PROP_PRODUCT), await get(PROP_SERIAL_NUMBER));
+        if (info && ws === this.ws && !this.disposed) this.onAsset(info);
     }
 
     // Blocks seen during discovery (root + every walked NcBlock) — the
@@ -701,6 +736,9 @@ export class Bcp008Monitor {
     // device model changed (new/removed flows) and triggers re-discovery.
     private devVersions: Map<string, string> = new Map();
     private statusByFlow: { [flowId: string]: MonitorStatus } = {};
+    // NcDeviceManager by IS-04 device id. Outlives a dropped connection (it
+    // is no status), goes with the connection itself.
+    private assetByDevice: { [deviceId: string]: DeviceManagerInfo } = {};
     private changeTimer: any = null;
     private enabled = true;
     private lastNmosState: any = null;
@@ -716,6 +754,11 @@ export class Bcp008Monitor {
     /** Status for one IS-04 sender/receiver UUID, or null. */
     getStatus(flowId: string): MonitorStatus | null {
         return this.statusByFlow[flowId] || null;
+    }
+
+    /** What the device model says about its maker, or null. */
+    getAsset(deviceId: string): DeviceManagerInfo | null {
+        return this.assetByDevice[deviceId] || null;
     }
 
     /** Packet counters for one flow's monitor (fetched live). */
@@ -763,6 +806,7 @@ export class Bcp008Monitor {
             for (const conn of Array.from(this.conns.values())) { conn.dispose(); }
             this.conns.clear();
             this.statusByFlow = {};
+            this.assetByDevice = {};
             try { if (this.onChange) this.onChange(); } catch (e) {}
         } else {
             SyncLog.log("info", "BCP-008", "Status monitoring enabled.");
@@ -799,6 +843,7 @@ export class Bcp008Monitor {
                 conn.dispose();
                 this.conns.delete(devId);
                 this.devVersions.delete(devId);
+                delete this.assetByDevice[devId];
             }
         }
         // Open connections for new devices.
@@ -807,6 +852,10 @@ export class Bcp008Monitor {
             this.devVersions.set(devId, "" + (state?.devices?.[devId]?.version || ""));
             this.conns.set(devId, new DeviceMonitorConnection(devId, urls, (flowId, st) => {
                 this.applyStatus(flowId, st);
+            }, (info) => {
+                if (JSON.stringify(this.assetByDevice[devId]) === JSON.stringify(info)) return;
+                this.assetByDevice[devId] = info;
+                this.scheduleChange();
             }));
         }
         // Second (registry-driven) model-change trigger: a new sender or
@@ -839,6 +888,10 @@ export class Bcp008Monitor {
         // Short debounce: folds a notification burst (one transition emits
         // up to ~10 property changes) into one crosspoint re-publish without
         // adding noticeable latency.
+        this.scheduleChange();
+    }
+
+    private scheduleChange() {
         if (this.changeTimer) return;
         this.changeTimer = setTimeout(() => {
             this.changeTimer = null;

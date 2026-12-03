@@ -1478,7 +1478,8 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
     // only — after a server restart a device that's still offline shows just
     // its device name until it comes online once.
     private nodeLabelCache: { [devId:string]: string } = {};
-    // BCP-002-02 of the device and its node, kept while the device is offline.
+    // Manufacturer and product of the device and its node (assetInfo.ts), kept
+    // while the device is offline.
     private assetCache: { [devId:string]: { device: AssetInfo | null, node: AssetInfo | null } } = {};
     // Same idea for the node ID: keeps devices grouped under their node on
     // the Details page even while they are offline.
@@ -1755,7 +1756,7 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
             d.nodeHidden = !!(nodeId && this.hiddenNodes[nodeId]);
             const nmosDev:any = info.nmosDevId ? this.nmosState?.devices?.[info.nmosDevId] : null;
             if(nmosDev){
-                this.assetCache[dev.id] = { device: assetInfo(nmosDev.tags), node: assetInfo(this.nmosState.nodes?.[info.nodeId]?.tags) };
+                this.assetCache[dev.id] = { device: assetInfo(nmosDev.tags, Bcp008Monitor.instance?.getAsset(info.nmosDevId) || null), node: assetInfo(this.nmosState.nodes?.[info.nodeId]?.tags) };
             }
             d.asset     = this.assetCache[dev.id]?.device || null;
             d.nodeAsset = this.assetCache[dev.id]?.node || null;
@@ -2270,7 +2271,7 @@ export interface CrosspointDevice {
     nodeAlias?:string,
     // The whole node is hidden in the matrix (state/hiddenNodes.json).
     nodeHidden?:boolean,
-    // Manufacturer and product name (BCP-002-02), of the device and its node.
+    // Manufacturer and product name (assetInfo.ts), of the device and its node.
     asset?:AssetInfo | null,
     nodeAsset?:AssetInfo | null,
     // NMOS Node id backing this device (cached across offline transitions).

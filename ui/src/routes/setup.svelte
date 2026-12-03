@@ -1266,6 +1266,8 @@
           <p>With the four status domains (Link / Connection / Sync / Stream resp.
           Transmission / Essence), transition counters, a counter reset and
           coloured crosspoints when an endpoint of an active connection degrades.</p>
+          <p>Over the same connection it reads the manufacturer, product name and
+          serial number from the device model (NcDeviceManager) for the Details page.</p>
           <p>Read-only on the network (it never changes device state).
           Devices without BCP-008 support show a greyed-out symbol.</p>
         </HelpTip>

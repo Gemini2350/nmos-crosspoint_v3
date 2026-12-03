@@ -168,7 +168,7 @@
       num:number;
       available:boolean;
       hidden:boolean;      // the whole device is left out of the Crosspoint matrix
-      asset:any;           // manufacturer and product name (BCP-002-02): { text, tooltip }
+      asset:any;           // manufacturer and product name (server: assetInfo.ts): { text, tooltip }
       nodeAsset:any;       // the same of its node
       nodeHidden:boolean;  // ... or its whole node is
       // PTP Grand-Master ID the node clock is locked to (or "" if none / not PTP).
