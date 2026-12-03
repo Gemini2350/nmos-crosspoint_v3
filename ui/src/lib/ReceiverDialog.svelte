@@ -201,6 +201,7 @@
         {/each}
       </div>
 
+      <div class="sd-body">
       {#if tab === "BCP-008" && hasBcp}
         <Bcp008Panel monitor={flow.monitor} {counters} />
         <div class="sd-actions">
@@ -277,6 +278,7 @@
         </div>
         {#if cmError}<div class="sd-error">{cmError}</div>{/if}
       {/if}
+      </div>
     {/if}
   </div>
 </dialog>

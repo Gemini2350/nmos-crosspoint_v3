@@ -11,9 +11,8 @@
    *   senderId  — flow id from the crosspoint state
    *   sdp       — full SDP of the sender (server uses it to bind + decode)
    *   onClose   — close handler (parent removes the widget)
-   *   dock      — fixed at the lower right of the window instead of beside
-   *               the button (Crosspoint: the button goes with the hover
-   *               bar), with the sender's name (`title`) and a Stop button
+   *   inline    — a row in the flow of the page (sender window) instead of
+   *               the overlay beside the Details page's button
    */
 
   import { onDestroy, onMount } from "svelte";
@@ -23,8 +22,7 @@
   export let senderId: string;
   export let sdp: string;
   export let onClose: (()=>void) | null = null;
-  export let dock: boolean = false;
-  export let title: string = "";
+  export let inline: boolean = false;
 
   let audioEl: HTMLAudioElement;
   let wrapEl: HTMLDivElement;
@@ -60,7 +58,7 @@
   // left of the headphones button, vertically centered on the row, clamped so it
   // never sticks out of the viewport. Repositioned on scroll/resize.
   function positionOverlay(){
-    if(dock){ overlayStyle = " "; return; }
+    if(inline) return;
     if(!wrapEl) return;
     const r = wrapEl.getBoundingClientRect();
     const h = overlayEl ? overlayEl.offsetHeight : 120;
@@ -170,16 +168,13 @@
   äußeren Button wird die Komponente unmountet → onDestroy schickt
   audioMonitorUnsubscribe.
 -->
-<div class="audio-monitor-player" bind:this={wrapEl} class:is-error={status === "error"} role="dialog" aria-label="Audio monitor controls">
-  <div class="amp-overlay" class:amp-dock={dock} bind:this={overlayEl} style={overlayStyle || "visibility:hidden;"}>
+<div class="audio-monitor-player" class:is-inline={inline} bind:this={wrapEl} class:is-error={status === "error"} role="dialog" aria-label="Audio monitor controls">
+  <div class="amp-overlay" class:amp-inline={inline} bind:this={overlayEl} style={inline ? "" : (overlayStyle || "visibility:hidden;")}>
     <div class="amp-statusline">
       {#if status === "connecting"}Connecting…{/if}
       {#if status === "playing"}<span class="amp-icon"><Headphones /></span>Listening{/if}
       {#if status === "error"}❌ {errorMsg}{/if}
     </div>
-    {#if dock}
-      <div class="amp-row amp-title"><b>{title}</b>{#if onClose}<button class="btn btn-xs" on:click={onClose}>Stop</button>{/if}</div>
-    {/if}
     {#if channelPairs.length > 1}
       <label class="amp-row">
         <span class="amp-label">Channels</span>
@@ -225,19 +220,27 @@
     z-index: 50;
     font-size: 0.85rem;
   }
-  .amp-dock{
-    right: 130px;
-    bottom: 20px;
+  .audio-monitor-player.is-inline{
+    display: block;
+    flex: 1 1 260px;
+    width: auto;
+    height: auto;
+  }
+  .amp-inline{
+    position: static;
     transform: none;
-    width: 270px;
-  }
-  .amp-title b{
-    flex: 1 1 auto;
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 6px 14px;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    padding: 0;
+    border: none;
+    box-shadow: none;
+    background: none;
+    z-index: auto;
   }
+  .amp-inline .amp-label{ width: auto; }
+  .amp-inline .amp-volume{ flex: 0 1 130px; }
   .amp-icon{
     display: inline-block;
     width: 14px;

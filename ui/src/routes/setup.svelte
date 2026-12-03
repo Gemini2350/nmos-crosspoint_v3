@@ -1330,7 +1330,7 @@
                 aria-label="Show or hide Audio Monitor (experimental)"><Icon src={ChevronRight} /></button>
         <h3>Audio Monitor (experimental)</h3>
         <HelpTip label="About the audio monitor">
-          <p>Adds a headphones button to each audio sender, in the Crosspoint (on hovering its name) and on the Details page.
+          <p>Adds a headphones button to each audio sender on the Details page, and a Listen button to its window in the Crosspoint (Stream tab).
           Clicking it makes the server join that sender's multicast on
           demand, transcode the PCM to Opus 48 kHz stereo and stream it to
           your browser via WebRTC. One sender per browser tab; multi-channel

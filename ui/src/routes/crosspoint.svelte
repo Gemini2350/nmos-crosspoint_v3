@@ -10,9 +10,6 @@
     import MidLabel from "../lib/MidLabel.svelte";
     import SenderDialog from "../lib/SenderDialog.svelte";
     import ReceiverDialog from "../lib/ReceiverDialog.svelte";
-    import AudioMonitorPlayer from "../lib/AudioMonitor/AudioMonitorPlayer.svelte";
-    import { senderSdp } from "../lib/AudioMonitor/senderSdp";
-    import Headphones from "../lib/AudioMonitor/Headphones.svelte";
     import ChannelMapDialog from "../lib/ChannelMapDialog.svelte";
     import { monitorStateName, monitorClassVal, monitorMsg } from "../lib/bcp008";
     import OverlayMenuService from "../lib/OverlayMenu/OverlayMenuService";
@@ -518,7 +515,7 @@
         // Hidden (the eye on the Details page): never in the matrix. A device
         // of which nothing is left leaves the axis too.
         const withoutHidden = (list:any[], side:"senders"|"receivers")=>list.filter((dev:any)=>{
-          if(dev.hidden) return false;
+          if(dev.hidden || dev.nodeHidden) return false;
           let before = 0, left = 0;
           flowTypes.forEach((type)=>{
             before += dev[side][type].length;
@@ -1891,24 +1888,11 @@
     // dialog (BCP-008 first when there is a monitor, stream, SDP, IS-08).
     // The receiver dialog disconnects the way the matrix does and opens the
     // device's whole Channel Map window.
-    // ----- Audio monitor (headphones, as on the Details page) -----
-    // One sender at a time; the button is there only while the monitor is
-    // on in Setup, and turning it off there closes the player.
+    // Audio monitor: on in Setup, the sender window offers to listen.
     let audioMonitorEnabled = false;
-    let listening:{ id:string, sdp:string, title:string } | null = null;
     function setAudioMonitor(obj:any){
       if(!obj || !obj.audioMonitor || typeof obj.audioMonitor.enabled !== "boolean") return;
       audioMonitorEnabled = obj.audioMonitor.enabled;
-      if(!audioMonitorEnabled){ listening = null; }
-    }
-    async function toggleListen(flow:any){
-      if(listening && listening.id === flow.id){ listening = null; return; }
-      const sdp = await senderSdp(flow);
-      if(!sdp){
-        ServerConnector.addFeedback({ message: "No SDP available for this sender yet", level: "error" });
-        return;
-      }
-      listening = { id: flow.id, sdp, title: flow.alias || flow.name };
     }
 
     let senderDialog:SenderDialog;
@@ -2080,9 +2064,8 @@
                           {#each dev.senders[type] as flow}
                             <th class="cp-flow" class:cp-grp={inStrip}><!--
                               --><span class="cp-expand"></span><!--
-                              --><span class="cp-label" class:cp-has-live={!!eventFlows[flow.id]} class:cp-listening={listening?.id === flow.id} use:nameTooltip={flow.alias}><MidLabel text={flow.alias} /><!--
+                              --><span class="cp-label" class:cp-has-live={!!eventFlows[flow.id]} use:nameTooltip={flow.alias}><MidLabel text={flow.alias} /><!--
                                 --><span class="cp-edit">
-                                  {#if audioMonitorEnabled && flow.type === "audio"}<span on:click={()=>toggleListen(flow)} class="cp-button cp-button-listen" class:is-active={listening?.id === flow.id} use:OverlayMenuService.tooltip data-tooltip={listening?.id === flow.id ? "Stop listening" : "Listen (audio monitor)"}><Headphones /></span>{/if}
                                   {#if senderActivation}<span on:click={()=>activate(dev,flow, flow.active)} class="cp-button cp-button-power" class:cp-power-off={!flow.active} use:OverlayMenuService.tooltip data-tooltip={flow.active ? "Active – click to deactivate" : "Inactive – click to activate"}><Icon src={Power}></Icon></span>{/if}
                                 </span><!--
                                 -->{#if eventFlows[flow.id]}<span class={liveClass(eventFlows[flow.id])}>{#if eventFlows[flow.id].kind !== "val"}<span class="cp-live-dot"></span>{/if}<span class="cp-live-text">{eventFlows[flow.id].text}</span></span>{/if}<!--
@@ -2256,12 +2239,7 @@
     </div>
   </dialog>
 
-  {#if listening}
-    {#key listening.id}
-      <AudioMonitorPlayer senderId={listening.id} sdp={listening.sdp} dock title={listening.title} onClose={()=>{ listening = null; }} />
-    {/key}
-  {/if}
-  <SenderDialog bind:this={senderDialog} state={sourceState} {bcp008On} />
+  <SenderDialog bind:this={senderDialog} state={sourceState} {bcp008On} audioMonitorOn={audioMonitorEnabled} />
 
   <ReceiverDialog bind:this={receiverDialog} state={sourceState} {bcp008On}
                   onDisconnect={(d, f)=>connect(null, null, d, f)} onOpenMap={(id)=>cmDialog.open(id)} />

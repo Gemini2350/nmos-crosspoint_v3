@@ -12,6 +12,7 @@ import { Is07Monitor } from "./is07Monitor";
 import { flowCapAttrs, capSignature, acceptedSignatures, capsSummary } from "./receiverCaps";
 import { clashingOwners } from "./senderAlias";
 import { senderCard, receiverCard, SenderCard } from "./senderCard";
+import { assetInfo, AssetInfo } from "./assetInfo";
 import { senderActivationAllowed, autoActivateAllowed, SENDER_ACTIVATION_OFF } from "./senderActivation";
 import { buildChannelMapView, sortChannelMapView, outputSegments, receiverTargets, checkOutputMap, mapAction, WantedChannel, ChannelMapLookup, ChannelMapInput, ChannelMapOutput, ChannelMapSegment, ChannelMapTarget } from "./is08";
 
@@ -366,6 +367,29 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
         }
     }
 
+    // Nodes hidden in the Crosspoint matrix, by node id: the node itself, so
+    // a device it gets later is hidden too, and the devices' and flows' own
+    // hidden state (state/hidden.json, the worker's) stays as it is.
+    private hiddenNodes: { [nodeId:string]: true } = (() => {
+        try{
+            const fs = require("fs");
+            let parsed = JSON.parse(fs.readFileSync("./state/hiddenNodes.json"));
+            if(parsed && typeof parsed === "object" && !Array.isArray(parsed)){ return parsed; }
+        }catch(e){}
+        return {};
+    })();
+    private toggleHiddenNode(nodeId:string){
+        if(this.hiddenNodes[nodeId]){ delete this.hiddenNodes[nodeId]; }
+        else{ this.hiddenNodes[nodeId] = true; }
+        try{
+            const fs = require("fs");
+            fs.writeFileSync("./state/hiddenNodes.json", JSON.stringify(this.hiddenNodes, null, 4));
+        }catch(e:any){
+            SyncLog.log("warn", "Crosspoint", "Could not persist the hidden nodes: " + (e?.message || e));
+        }
+        this.update();
+    }
+
     changeNodeAlias(nodeId:string, alias:string){
         return new Promise((resolve) => {
             let val = (alias && alias.trim()) ? alias.trim() : "";
@@ -597,8 +621,14 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
         return out;
     }
 
+    /** A flow or device of the matrix, or a whole node ("node_<nodeId>"). */
     toggleHidden(id:string){
         return new Promise((resolve, reject) => {
+            if(typeof id === "string" && id.startsWith("node_")){
+                this.toggleHiddenNode(id.substring(5));
+                resolve({});
+                return;
+            }
             this.worker.postMessage(JSON.stringify({
                 toggleHidden:{id:id}
             }));
@@ -1448,6 +1478,8 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
     // only — after a server restart a device that's still offline shows just
     // its device name until it comes online once.
     private nodeLabelCache: { [devId:string]: string } = {};
+    // BCP-002-02 of the device and its node, kept while the device is offline.
+    private assetCache: { [devId:string]: { device: AssetInfo | null, node: AssetInfo | null } } = {};
     // Same idea for the node ID: keeps devices grouped under their node on
     // the Details page even while they are offline.
     private nodeIdCache: { [devId:string]: string } = {};
@@ -1720,6 +1752,13 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
             d.nodeLabelRaw = nodeLabelRaw;
             d.nodeAlias  = nodeAlias;
             d.nodeId     = nodeId;
+            d.nodeHidden = !!(nodeId && this.hiddenNodes[nodeId]);
+            const nmosDev:any = info.nmosDevId ? this.nmosState?.devices?.[info.nmosDevId] : null;
+            if(nmosDev){
+                this.assetCache[dev.id] = { device: assetInfo(nmosDev.tags), node: assetInfo(this.nmosState.nodes?.[info.nodeId]?.tags) };
+            }
+            d.asset     = this.assetCache[dev.id]?.device || null;
+            d.nodeAsset = this.assetCache[dev.id]?.node || null;
             d.annotatable = !!nodeId && annotatableNodes.has(nodeId);
             d.gmid       = gm.gmid;
             d.gmidLocked = gm.locked;
@@ -2028,6 +2067,9 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
             for(const k of Object.keys(this.nodeIdCache)){
                 if(!liveIds.has(k)){ delete this.nodeIdCache[k]; }
             }
+            for(const k of Object.keys(this.assetCache)){
+                if(!liveIds.has(k)){ delete this.assetCache[k]; }
+            }
         }catch(e){}
     }
 
@@ -2226,6 +2268,11 @@ export interface CrosspointDevice {
     // shows the origin, nodeLabel above already has the alias applied.
     nodeLabelRaw?:string,
     nodeAlias?:string,
+    // The whole node is hidden in the matrix (state/hiddenNodes.json).
+    nodeHidden?:boolean,
+    // Manufacturer and product name (BCP-002-02), of the device and its node.
+    asset?:AssetInfo | null,
+    nodeAsset?:AssetInfo | null,
     // NMOS Node id backing this device (cached across offline transitions).
     // The Details page groups devices that share a node under one header.
     nodeId?:string,

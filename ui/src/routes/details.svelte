@@ -168,6 +168,9 @@
       num:number;
       available:boolean;
       hidden:boolean;      // the whole device is left out of the Crosspoint matrix
+      asset:any;           // manufacturer and product name (BCP-002-02): { text, tooltip }
+      nodeAsset:any;       // the same of its node
+      nodeHidden:boolean;  // ... or its whole node is
       // PTP Grand-Master ID the node clock is locked to (or "" if none / not PTP).
       gmid:string;
       // Whether that clock currently reports "locked:true"
@@ -411,6 +414,9 @@
           num: (typeof dev.num === "number") ? dev.num : -1,
           available: !!dev.available,
           hidden: !!dev.hidden,
+          nodeHidden: !!dev.nodeHidden,
+          asset: dev.asset || null,
+          nodeAsset: dev.nodeAsset || null,
           gmid: dev.gmid || "",
           gmidLocked: !!dev.gmidLocked,
           deviceUrl: dev.deviceUrl || "",
@@ -904,6 +910,13 @@
       return (!grouped && dev.nodeId) ? { id: dev.nodeId, name: dev.nodeLabelRaw || "", alias: dev.nodeAlias || "" } : undefined;
     }
 
+    // Manufacturer and product of a card: the device's own, else its node's.
+    // Under a node header only what the header does not say already.
+    function cardAsset(dev:any, grouped:boolean):any{
+      if(!grouped) return dev.asset || dev.nodeAsset;
+      return dev.asset && dev.asset.text !== dev.nodeAsset?.text ? dev.asset : null;
+    }
+
     // ----- Hidden in the Crosspoint -----
     // Set here, works there: the matrix never shows it, this page always
     // lists it, hatched.
@@ -912,9 +925,17 @@
         ServerConnector.addFeedback({ message: (e && e.message) ? e.message : "Not changed", level: "error" });
       });
     }
-    function hiddenTip(hidden:boolean, devHidden = false):string{
+    function hiddenTip(hidden:boolean, around = ""):string{
       return (hidden ? "Hidden in the Crosspoint – click to show it there" : "Hide in the Crosspoint") +
-             (devHidden ? "\nIts whole device is hidden there" : "");
+             (around ? "\nIts whole " + around + " is hidden there" : "");
+    }
+    // What around a flow is hidden too, if anything.
+    function hiddenAround(dev:any):string{ return dev.nodeHidden ? "node" : dev.hidden ? "device" : ""; }
+    // A device alone on its node has no node header: its eye shows and lifts
+    // the node's own hiding as well, the node first.
+    function cardHidden(dev:any, grouped:boolean):boolean{ return dev.hidden || (!grouped && dev.nodeHidden); }
+    function toggleCardHidden(dev:any, grouped:boolean){
+      toggleHidden(!grouped && dev.nodeHidden ? "node_" + dev.nodeId : dev.id);
     }
 
     // ----- Sorting number -----
@@ -1094,7 +1115,7 @@
         <!-- Tooltip sits on the NAME span, not the container — a container
              tooltip would fire on bubbled mouseover and override the dot /
              clock tooltips (GMID would never show). -->
-        <div class="det-node-head" on:click={()=>toggleNodeGroup(grp)}>
+        <div class="det-node-head" class:is-hidden={nodeDev.nodeHidden} on:click={()=>toggleNodeGroup(grp)}>
           <span class={"det-chevron" + (nodeOpen ? " det-chevron-open" : "")}>
             <Icon src={ChevronRight}></Icon>
           </span>
@@ -1108,6 +1129,9 @@
           <span class="det-node-name"
                 use:OverlayMenuService.tooltip
                 data-tooltip="NMOS Node with {grp.devices.length} devices — click to {nodeOpen ? "collapse" : "expand"}">{grp.label}</span>
+          {#if nodeDev.nodeAsset}
+            <span class="det-asset" use:OverlayMenuService.tooltip data-tooltip={nodeDev.nodeAsset.tooltip}>{nodeDev.nodeAsset.text}</span>
+          {/if}
           {#if ptpDev}
             <span class={"det-ptp " + (ptpOk(ptpDev) ? "det-ptp-ok" : "det-ptp-warn")}
                   use:OverlayMenuService.tooltip
@@ -1115,6 +1139,11 @@
               <Icon src={Clock}></Icon>
             </span>
           {/if}
+          <button on:click|stopPropagation={()=>toggleHidden("node_" + grp.key)} class="det-icon-btn" class:det-hover={!nodeDev.nodeHidden}
+                  aria-label="Hidden in the Crosspoint" aria-pressed={nodeDev.nodeHidden}
+                  use:OverlayMenuService.tooltip data-tooltip={nodeDev.nodeHidden ? "Whole node hidden in the Crosspoint – click to show it there" : "Hide the whole node in the Crosspoint, devices it gets later included"}>
+            <Icon src={nodeDev.nodeHidden ? EyeSlash : Eye}></Icon>
+          </button>
           <span class="det-head-actions det-hover">
             <button on:click|stopPropagation={()=>openLabelEditor("node_" + grp.key, "node", nodeDev.nodeLabelRaw, nodeDev.nodeAlias || nodeDev.nodeLabelRaw)}
                     class="det-icon-btn"
@@ -1132,7 +1161,8 @@
           </span>
           <span class="det-head-spacer"></span>
           <Bandwidth bw={grp.bandwidth} />
-          <span class="det-device-counts">{grp.devices.length} Devices · {grp.tx} TX · {grp.rx} RX</span>
+          <span class="det-device-counts det-slot">{grp.devices.length} Devices</span>
+          <span class="det-device-counts"><span class="det-count">{grp.tx} TX</span> · <span class="det-count">{grp.rx} RX</span></span>
         </div>
       {/if}
       {#if nodeOpen}
@@ -1141,7 +1171,7 @@
         {@const dotClass = deviceDotClass(dev)}
         <div class="det-card {dev.available ? "" : "det-card-offline"} {grp.grouped ? "det-card-in-group" : ""}">
 
-          <div class="det-card-head" class:is-hidden={dev.hidden} on:click={()=>toggleDevice(dev.id)}>
+          <div class="det-card-head" class:is-hidden={dev.hidden || dev.nodeHidden} on:click={()=>toggleDevice(dev.id)}>
             <span class={"det-chevron" + (isExpanded ? " det-chevron-open" : "")}>
               <Icon src={ChevronRight}></Icon>
             </span>
@@ -1157,6 +1187,9 @@
                     }"></span>
             {/if}
             <span class="det-card-title" use:OverlayMenuService.tooltip data-tooltip="{dev.tooltip}">{grp.grouped ? dev.shortLabel : dev.label}</span>
+            {#if cardAsset(dev, grp.grouped)}
+              <span class="det-asset" use:OverlayMenuService.tooltip data-tooltip={cardAsset(dev, grp.grouped).tooltip}>{cardAsset(dev, grp.grouped).text}</span>
+            {/if}
             {#if dev.gmid && !grp.grouped}
               <span class={"det-ptp " + (ptpOk(dev) ? "det-ptp-ok" : "det-ptp-warn")}
                     use:OverlayMenuService.tooltip
@@ -1172,10 +1205,10 @@
                 <Icon src={ArrowsRightLeft}></Icon>Channel Map{#if dev.channelMap.error}<span class="det-cm-pill-warn">!</span>{/if}
               </button>
             {/if}
-            <button on:click|stopPropagation={()=>toggleHidden(dev.id)} class="det-icon-btn" class:det-hover={!dev.hidden}
-                    aria-label="Hidden in the Crosspoint" aria-pressed={dev.hidden}
-                    use:OverlayMenuService.tooltip data-tooltip={hiddenTip(dev.hidden)}>
-              <Icon src={dev.hidden ? EyeSlash : Eye}></Icon>
+            <button on:click|stopPropagation={()=>toggleCardHidden(dev, grp.grouped)} class="det-icon-btn" class:det-hover={!cardHidden(dev, grp.grouped)}
+                    aria-label="Hidden in the Crosspoint" aria-pressed={cardHidden(dev, grp.grouped)}
+                    use:OverlayMenuService.tooltip data-tooltip={hiddenTip(cardHidden(dev, grp.grouped), grp.grouped && dev.nodeHidden ? "node" : "")}>
+              <Icon src={cardHidden(dev, grp.grouped) ? EyeSlash : Eye}></Icon>
             </button>
             <span class="det-head-actions det-hover">
               <button on:click|stopPropagation={()=>openLabelEditor(dev.id, "device", dev.name, dev.alias, nodeOfCard(dev, grp.grouped))} class="det-icon-btn"
@@ -1192,8 +1225,16 @@
               {/if}
             </span>
             <span class="det-head-spacer"></span>
+            {#if !dev.available}
+              <button class="btn btn-sm det-device-forget"
+                      on:click|stopPropagation={()=>openForgetDialog(dev)}
+                      use:OverlayMenuService.tooltip
+                      data-tooltip="Remove this offline device — releases its multicast leases and clears cached state.">
+                Forget
+              </button>
+            {/if}
             <Bandwidth bw={dev.bandwidth} />
-            <span class="det-num" use:OverlayMenuService.tooltip
+            <span class="det-num det-slot" use:OverlayMenuService.tooltip
                   data-tooltip="Sorting number: devices are listed by it, in the crosspoint and here. A number in use swaps with that device; empty clears it.">
               <span class="det-num-label" aria-hidden="true">Sorting</span>
               <input type="text" inputmode="numeric" class="det-num-input" placeholder="#"
@@ -1203,15 +1244,7 @@
                      on:keydown={deviceNumKey}
                      on:change={(e)=>changeDeviceNum(dev, e)} />
             </span>
-            <span class="det-device-counts">{dev.senders.length} TX · {dev.receivers.length} RX</span>
-            {#if !dev.available}
-              <button class="btn btn-sm det-device-forget"
-                      on:click|stopPropagation={()=>openForgetDialog(dev)}
-                      use:OverlayMenuService.tooltip
-                      data-tooltip="Remove this offline device — releases its multicast leases and clears cached state.">
-                Forget
-              </button>
-            {/if}
+            <span class="det-device-counts"><span class="det-count">{dev.senders.length} TX</span> · <span class="det-count">{dev.receivers.length} RX</span></span>
           </div>
 
           {#if isExpanded}
@@ -1228,7 +1261,7 @@
                 </colgroup>
                 <tbody>
                 {#each dev.senders as flow (flow.id)}
-                  <tr class={"det-flow det-flow-tx det-flow-"+flow.type + (flow.active ? " is-active" : " is-inactive") + (flow.available ? "" : " is-unavailable") + (flow.hidden || dev.hidden ? " is-hidden" : "")}>
+                  <tr class={"det-flow det-flow-tx det-flow-"+flow.type + (flow.active ? " is-active" : " is-inactive") + (flow.available ? "" : " is-unavailable") + (flow.hidden || dev.hidden || dev.nodeHidden ? " is-hidden" : "")}>
                     <td class="det-cell-type">
                       <span class={"cp-type cp-type-"+flow.type + (flow.active ? " active" : "") + (senderActivation ? " det-toggle-active" : "")}
                             on:click={()=>toggleSenderActive(flow)}
@@ -1249,6 +1282,10 @@
                         {:else}
                           <span class="det-flow-name-text" use:OverlayMenuService.tooltip data-tooltip="{flow.name}">{flow.alias}</span>
                         {/if}
+                        <button on:click={()=>openLabelEditor(flow.id, "sender", flow.name, flow.alias)} class="det-icon-btn det-hover"
+                                use:OverlayMenuService.tooltip data-tooltip="Rename">
+                          <Icon src={Pencil}></Icon>
+                        </button>
                         {#if flow.channelSources.length > 0}
                           <button class="det-cm-hint" on:click={()=>cmDialog.open(dev.id)}
                                   use:OverlayMenuService.tooltip data-tooltip={cmSourcesTip(flow.channelSources)}>◂ {cmSourcesText(flow.channelSources)}</button>
@@ -1262,12 +1299,8 @@
                         {/if}
                         <button on:click={()=>toggleHidden(flow.id)} class="det-icon-btn" class:det-hover={!flow.hidden}
                                 aria-label="Hidden in the Crosspoint" aria-pressed={flow.hidden}
-                                use:OverlayMenuService.tooltip data-tooltip={hiddenTip(flow.hidden, dev.hidden)}>
+                                use:OverlayMenuService.tooltip data-tooltip={hiddenTip(flow.hidden, hiddenAround(dev))}>
                           <Icon src={flow.hidden ? EyeSlash : Eye}></Icon>
-                        </button>
-                        <button on:click={()=>openLabelEditor(flow.id, "sender", flow.name, flow.alias)} class="det-icon-btn det-hover"
-                                use:OverlayMenuService.tooltip data-tooltip="Rename">
-                          <Icon src={Pencil}></Icon>
                         </button>
                         {#if !flow.available && !flow.isVirtual}
                           <button class="btn btn-sm det-flow-forget"
@@ -1409,7 +1442,7 @@
                 </colgroup>
                 <tbody>
                 {#each dev.receivers as recv (recv.id)}
-                  <tr class={"det-flow det-flow-rx det-flow-"+recv.type + (recv.active ? " is-active" : " is-inactive") + (recv.available ? "" : " is-unavailable") + (recv.hidden || dev.hidden ? " is-hidden" : "")}>
+                  <tr class={"det-flow det-flow-rx det-flow-"+recv.type + (recv.active ? " is-active" : " is-inactive") + (recv.available ? "" : " is-unavailable") + (recv.hidden || dev.hidden || dev.nodeHidden ? " is-hidden" : "")}>
                     <td class="det-cell-type">
                       <span class={"cp-type det-toggle-active cp-type-"+recv.type + (recv.active ? " active" : "")}
                             on:click={()=>toggleReceiverActive(recv)}
@@ -1432,18 +1465,18 @@
                         {:else}
                           <span class="det-flow-name-text" use:OverlayMenuService.tooltip data-tooltip="{recv.name}">{recv.alias}</span>
                         {/if}
+                        <button on:click={()=>openLabelEditor(recv.id, "receiver", recv.name, recv.alias)} class="det-icon-btn det-hover"
+                                use:OverlayMenuService.tooltip data-tooltip="Rename">
+                          <Icon src={Pencil}></Icon>
+                        </button>
                         {#if recv.channelTargets.length > 0}
                           <button class="det-cm-hint" on:click={()=>cmDialog.open(dev.id)}
                                   use:OverlayMenuService.tooltip data-tooltip={"Its channels feed: " + cmTargetsText(recv.channelTargets)}>▸ {cmTargetsText(recv.channelTargets)}</button>
                         {/if}
                         <button on:click={()=>toggleHidden(recv.id)} class="det-icon-btn" class:det-hover={!recv.hidden}
                                 aria-label="Hidden in the Crosspoint" aria-pressed={recv.hidden}
-                                use:OverlayMenuService.tooltip data-tooltip={hiddenTip(recv.hidden, dev.hidden)}>
+                                use:OverlayMenuService.tooltip data-tooltip={hiddenTip(recv.hidden, hiddenAround(dev))}>
                           <Icon src={recv.hidden ? EyeSlash : Eye}></Icon>
-                        </button>
-                        <button on:click={()=>openLabelEditor(recv.id, "receiver", recv.name, recv.alias)} class="det-icon-btn det-hover"
-                                use:OverlayMenuService.tooltip data-tooltip="Rename">
-                          <Icon src={Pencil}></Icon>
                         </button>
                         {#if !recv.available}
                           <button class="btn btn-sm det-flow-forget"

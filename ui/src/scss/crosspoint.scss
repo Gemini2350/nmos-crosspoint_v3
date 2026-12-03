@@ -232,9 +232,6 @@ $cp-border: 1px solid transparent;
                     display:flex;
                 }
             }
-            // Playing: the headphones stay, the rest of the bar only on hover.
-            &.cp-listening .cp-edit { display: flex; }
-            &.cp-listening:not(:hover) .cp-button-power { display: none; }
         }
 
         // The top entry of a block — a node strip, or a device that is its
@@ -527,18 +524,6 @@ $cp-border: 1px solid transparent;
             &.cp-button-disconnect.cp-disconnect-off {
                 background-color: theme('colors.neutral-600');
                 svg { color: theme('colors.neutral-300'); }
-            }
-            // Headphones: neutral, green and red belong to the two above.
-            // Playing = inverted.
-            &.cp-button-listen {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                padding: 0;
-                background-color: theme('colors.neutral-600');
-                color: theme('colors.neutral-100');
-                svg { color: inherit; flex: 0 0 auto; }
-                &.is-active { background-color: theme('colors.base-content'); color: theme('colors.base-100'); }
             }
 
         }
@@ -1604,11 +1589,6 @@ html[data-theme="light"] {
                 &.cp-button-disconnect {
                     background-color:theme('colors.red.800');
                 }
-                &.cp-button-listen {
-                    background-color: theme('colors.neutral-600');
-                    svg { color: inherit; }
-                    &.is-active { background-color: theme('colors.base-content'); }
-                }
                 &.cp-button-power { background-color: theme('colors.green.700'); }
                 &.cp-button-power.cp-power-off,
                 &.cp-button-disconnect.cp-disconnect-off {
@@ -1983,9 +1963,45 @@ html[data-theme="light"] .crosspoint {
 
 // ----- Sender dialog (SenderDialog.svelte) -----
 // A <dialog> outside the .crosspoint root, so nothing here is nested under it.
+// One size for every tab, sender and receiver alike: the content scrolls
+// inside, the buttons sit at the bottom edge.
 .sd-box {
     width: min(760px, calc(100vw - 32px));
     max-width: 760px;
+    height: min(620px, calc(100vh - 5em));
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    > * { flex: 0 0 auto; }
+    > .sd-body { flex: 1 1 auto; }
+}
+.sd-body {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+    > * { flex: 0 0 auto; order: 3; }
+    > .sd-name { order: 1; }
+    > .sd-listen { order: 2; }
+    // SDP and Channel Map scroll in themselves, their buttons stay in view.
+    > .sd-pre, > .sd-cm-scroll { flex: 0 1 auto; min-height: 120px; max-height: none; }
+    > .sd-actions, > .sd-cm-foot { margin-top: auto; padding-top: 16px; }
+}
+// Audio monitor in the Stream tab: neutral, inverted while playing.
+.sd-listen {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    padding-bottom: 14px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid theme('colors.base-content / 12%');
+    &.sd-offtab { display: none; }
+    .sd-error { margin-top: 0; }
+}
+.sd-listen-btn {
+    svg { width: 16px; height: 16px; }
+    &.is-active { background-color: theme('colors.base-content'); border-color: theme('colors.base-content'); color: theme('colors.base-100'); }
 }
 .sd-head {
     display: flex;
@@ -2008,6 +2024,7 @@ html[data-theme="light"] .crosspoint {
 .sd-sub { font-size: 13px; opacity: 0.65; margin: 3px 0 12px; }
 .sd-tabs {
     display: inline-flex;
+    align-self: flex-start;
     flex-wrap: wrap;
     border: 1px solid theme('colors.base-content / 18%');
     border-radius: 8px;

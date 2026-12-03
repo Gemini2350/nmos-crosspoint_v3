@@ -11,6 +11,9 @@
   import OverlayMenuService from "./OverlayMenu/OverlayMenuService";
   import Bcp008Panel from "./Bcp008Panel.svelte";
   import NameEditor from "./NameEditor.svelte";
+  import AudioMonitorPlayer from "./AudioMonitor/AudioMonitorPlayer.svelte";
+  import Headphones from "./AudioMonitor/Headphones.svelte";
+  import { senderSdp } from "./AudioMonitor/senderSdp";
   import { monitorStateName, monitorClassVal } from "./bcp008";
   import { copyText, downloadText, fileSafe } from "./clipboard";
   import { cmColor, wantsOf, routable, cellClass, stagedCount, channelRowLabel, cmColumns, inputBands, startsRun, stickyGrid, inputStarts } from "./channelMap";
@@ -18,6 +21,7 @@
 
   export let state:any = null;          // the "crosspoint" sync object
   export let bcp008On:boolean = true;
+  export let audioMonitorOn:boolean = false;   // Setup: audio monitor
 
   let dialog:HTMLDialogElement;
   let isOpen = false;
@@ -58,6 +62,7 @@
     const h = findSender(state, f.id);
     dev = h ? h.dev : null;
     tab = (bcp008On && f.monitor) ? "BCP-008" : "Stream";
+    stopListening();
     legsKey = ""; legsTouched = false; streamError = "";
     sdpText = ""; sdpFor = ""; sdpCopied = false;
     counters = null; countersKey = "";
@@ -65,7 +70,24 @@
     isOpen = true;
     dialog.showModal();
   }
-  function onClose(){ isOpen = false; flowId = ""; }
+  function onClose(){ isOpen = false; flowId = ""; stopListening(); }
+
+  // ----- Listen (audio monitor, as on the Details page) -----
+  // Plays until Stop, until the window closes or another sender is opened,
+  // or until the monitor is switched off in Setup.
+  let listen:{ id:string, sdp:string } | null = null;
+  let listenBusy = false, listenError = "";
+  $: canListen = audioMonitorOn && flow?.type === "audio";
+  $: if(!audioMonitorOn){ stopListening(); }
+  function stopListening(){ listen = null; listenError = ""; }
+  async function startListening(){
+    const f = flow;
+    listenBusy = true; listenError = "";
+    const sdp = await senderSdp(f);
+    listenBusy = false;
+    if(!isOpen || flowId !== f.id) return;
+    if(sdp){ listen = { id: f.id, sdp }; } else { listenError = "No SDP available for this sender yet."; }
+  }
 
   // ----- Header: activation -----
   // The switch does not flip on its own: it shows what the state says, and
@@ -271,6 +293,20 @@
         {/each}
       </div>
 
+      <div class="sd-body">
+      {#if listen}
+        <!-- Outside the tabs, so it plays on while another one is open. -->
+        <div class="sd-listen" class:sd-offtab={tab !== "Stream"}>
+          <button class="btn btn-sm sd-listen-btn is-active" on:click={stopListening}><Headphones />Stop</button>
+          {#key listen.id}<AudioMonitorPlayer senderId={listen.id} sdp={listen.sdp} inline />{/key}
+        </div>
+      {:else if canListen && tab === "Stream"}
+        <div class="sd-listen">
+          <button class="btn btn-sm sd-listen-btn" disabled={listenBusy} on:click={startListening}
+                  use:OverlayMenuService.tooltip data-tooltip="Listen to this sender in the browser (audio monitor)"><Headphones />Listen</button>
+          {#if listenError}<span class="sd-error">{listenError}</span>{/if}
+        </div>
+      {/if}
       {#if tab === "BCP-008" && hasBcp}
         <Bcp008Panel monitor={flow.monitor} {counters} />
         <div class="sd-actions">
@@ -365,6 +401,7 @@
         </div>
         {#if cmError}<div class="sd-error">{cmError}</div>{/if}
       {/if}
+      </div>
     {/if}
   </div>
 </dialog>
