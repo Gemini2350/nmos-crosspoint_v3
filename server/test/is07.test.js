@@ -59,10 +59,6 @@ test("only parameters the receiver lists in /constraints are staged", () => {
     assert.deepEqual(p.buildIs07ReceiverPatch(null, ep, null, 2).transport_params.length, 2);
 });
 
-test("disconnecting switches the receiver off and names no sender", () => {
-    assert.deepEqual(p.buildIs07DisconnectPatch(), { sender_id: null, master_enable: false, activation: { mode: "activate_immediate" } });
-});
-
 test("event type wildcards replace whole words at the end only", () => {
     assert.equal(rc.eventTypeAccepted("boolean", "boolean"), true);
     assert.equal(rc.eventTypeAccepted("Boolean", "boolean"), false);

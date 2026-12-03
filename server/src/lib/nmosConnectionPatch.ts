@@ -104,8 +104,16 @@ export function buildMxlReceiverPatch(senderId: string | null, endpoint: MxlEndp
     };
 }
 
-/** The staged PATCH disconnecting an MXL receiver. */
-export function buildMxlDisconnectPatch(): any {
+/**
+ * The staged PATCH disconnecting a receiver, whatever its transport.
+ * master_enable false stops it with every leg (IS-07: "a disconnection PATCH
+ * should remove the source from the subscriptions list"); the parameters stay
+ * as they were, nothing reads them while it is off. rtp_enabled false, as sent
+ * up to 4.93, outlived the disconnect: a receiver switched on again afterwards
+ * was on and received nothing. Taking the sender_id out is the client's job
+ * (IS-05, Interoperability - IS-04).
+ */
+export function buildDisconnectPatch(): any {
     return {
         sender_id: null,
         master_enable: false,
@@ -197,13 +205,9 @@ export interface SdpLeg {
  * block for is switched off explicitly: strict receivers reject the whole
  * PATCH when a leg is left enabled with nothing to bind to.
  */
-export function buildRtpTransportParams(receiverLegCount: number, sdpLegs: SdpLeg[], disconnect: boolean): any[] {
+export function buildRtpTransportParams(receiverLegCount: number, sdpLegs: SdpLeg[]): any[] {
     const out: any[] = [];
     for (let i = 0; i < receiverLegCount; i++) {
-        if (disconnect) {
-            out.push({ rtp_enabled: false });
-            continue;
-        }
         if (i < sdpLegs.length && sdpLegs[i].multicast_ip) {
             const leg: any = {
                 multicast_ip: sdpLegs[i].multicast_ip,
@@ -338,17 +342,5 @@ export function buildIs07ReceiverPatch(senderId: string | null, endpoint: Is07En
         master_enable: true,
         activation: { mode: "activate_immediate" },
         transport_params,
-    };
-}
-
-/** The staged PATCH disconnecting an IS-07 receiver. master_enable false
- *  ends the subscription (IS-07: "a disconnection PATCH should remove the
- *  source from the subscriptions list"); the parameters stay as they were,
- *  nothing reads them while it is off. */
-export function buildIs07DisconnectPatch(): any {
-    return {
-        sender_id: null,
-        master_enable: false,
-        activation: { mode: "activate_immediate" },
     };
 }

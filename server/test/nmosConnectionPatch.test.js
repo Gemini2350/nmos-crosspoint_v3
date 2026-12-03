@@ -54,19 +54,18 @@ test("a receiver that cannot reach the sender's domain is staged with domain aut
     assert.equal(p.buildMxlReceiverPatch("snd", { flowId: flow, domainId: domain }, null).transport_params[0].mxl_domain_id, domain);
 });
 
-test("disconnecting an MXL receiver switches it off", () => {
-    assert.deepEqual(p.buildMxlDisconnectPatch(), {
+test("disconnecting is sender_id null and master_enable false, no leg is touched", () => {
+    assert.deepEqual(p.buildDisconnectPatch(), {
         sender_id: null, master_enable: false, activation: { mode: "activate_immediate" },
     });
 });
 
 test("RTP legs follow the SDP and surplus legs are switched off", () => {
     const legs = [{ multicast_ip: "239.1.1.1", destination_port: 5004, source_ip: "192.0.2.1" }];
-    assert.deepEqual(p.buildRtpTransportParams(2, legs, false), [
+    assert.deepEqual(p.buildRtpTransportParams(2, legs), [
         { multicast_ip: "239.1.1.1", destination_port: 5004, rtp_enabled: true, source_ip: "192.0.2.1" },
         { rtp_enabled: false },
     ]);
-    assert.deepEqual(p.buildRtpTransportParams(2, legs, true), [{ rtp_enabled: false }, { rtp_enabled: false }]);
 });
 
 test("a control that cannot be reached is skipped, a device's answer is not", () => {

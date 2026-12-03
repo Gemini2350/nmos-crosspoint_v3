@@ -25,7 +25,7 @@ import * as jsonpatch from 'fast-json-patch';
 
 import * as sdpTransform from 'sdp-transform';
 import { CrosspointAbstraction, CrosspointConnectionSenderInfo } from "./crosspointAbstraction";
-import { MxlEndpoint, SR_CTRL_TYPES, TRANSPORT_MXL, selectControlHrefs, transportKind, joinHref, mxlEndpointFromActive, resolvedMxlEndpoint, buildMxlReceiverPatch, buildMxlDisconnectPatch, buildRtpTransportParams, buildSenderEnablePatch, legCountOf, ActivationResult, masterEnableRefused, usesMulticastLease, hasRtpDestination, isIs07Kind, is07EndpointFromActive, buildIs07ReceiverPatch, buildIs07DisconnectPatch } from "./nmosConnectionPatch";
+import { MxlEndpoint, SR_CTRL_TYPES, TRANSPORT_MXL, selectControlHrefs, transportKind, joinHref, mxlEndpointFromActive, resolvedMxlEndpoint, buildMxlReceiverPatch, buildDisconnectPatch, buildRtpTransportParams, buildSenderEnablePatch, legCountOf, ActivationResult, masterEnableRefused, usesMulticastLease, hasRtpDestination, isIs07Kind, is07EndpointFromActive, buildIs07ReceiverPatch } from "./nmosConnectionPatch";
 import { MulticastLeaseManager } from "./multicastLeaseManager";
 import { sameStream } from "./senderAlias";
 import { LeaseRetryGate } from "./leaseRetry";
@@ -2145,9 +2145,7 @@ export class NmosRegistryConnector {
 
 
 
-        if(senderInfo.senderId == "disconnect"){
-            //
-        }else if(senderInfo.senderId){
+        if(senderInfo.senderId){
             patch.sender_id = senderInfo.senderId;
         }else{
             // Virtual sender — no NMOS sender to bind to. Send null
@@ -2213,46 +2211,43 @@ export class NmosRegistryConnector {
             }
         }
 
-        if(receiver.transport == TRANSPORT_MXL){
+        if(senderInfo.senderId == "disconnect"){
+            patch = buildDisconnectPatch();
+            // A connect sent just before may still be reading this receiver's
+            // legs: wait for the same answer, so the disconnect stays last.
+            if(this.receiverLegs.has(receiverId)){ await this.receiverLegCount(device, receiver, receiverId); }
+        }else if(receiver.transport == TRANSPORT_MXL){
             // BCP-007-03: an MXL receiver is pointed at a flow in a domain,
             // with no transport file and exactly one set of parameters.
-            if(senderInfo.senderId == "disconnect"){
-                patch = buildMxlDisconnectPatch();
-            }else{
-                if(senderInfo.transport != "mxl" || !senderInfo.mxl){
-                    SyncLog.log("warning", "NMOS Connect", "An MXL receiver can only take an MXL sender, got transport: " + (senderInfo.transport || "unknown"));
-                    throw new Error("An MXL receiver can only take an MXL sender.");
-                }
-                // No constraints to read: the device answers for the domain itself.
-                let constraints = await this.readReceiverConstraints(device, receiver, receiverId);
-                try{
-                    patch = buildMxlReceiverPatch(patch.sender_id ?? null, senderInfo.mxl, constraints);
-                }catch(e:any){
-                    let id = SyncLog.log("warning", "NMOS Connect", e.message, {receiverId, sender:senderInfo.senderId});
-                    // The receiver's constraints exclude the flow: a refusal,
-                    // see mxlFollow.mxlRefused.
-                    throw Object.assign(new LoggedError(e.message, id), {refused:true});
-                }
+            if(senderInfo.transport != "mxl" || !senderInfo.mxl){
+                SyncLog.log("warning", "NMOS Connect", "An MXL receiver can only take an MXL sender, got transport: " + (senderInfo.transport || "unknown"));
+                throw new Error("An MXL receiver can only take an MXL sender.");
+            }
+            // No constraints to read: the device answers for the domain itself.
+            let constraints = await this.readReceiverConstraints(device, receiver, receiverId);
+            try{
+                patch = buildMxlReceiverPatch(patch.sender_id ?? null, senderInfo.mxl, constraints);
+            }catch(e:any){
+                let id = SyncLog.log("warning", "NMOS Connect", e.message, {receiverId, sender:senderInfo.senderId});
+                // The receiver's constraints exclude the flow: a refusal,
+                // see mxlFollow.mxlRefused.
+                throw Object.assign(new LoggedError(e.message, id), {refused:true});
             }
         }else if(isIs07Kind(transportKind(receiver.transport))){
             // IS-07: the receiver is pointed at the sender's WebSocket server
             // or broker and topic, with no transport file.
             let rxKind = transportKind(receiver.transport);
-            if(senderInfo.senderId == "disconnect"){
-                patch = buildIs07DisconnectPatch();
-            }else{
-                if(senderInfo.transport != rxKind || !senderInfo.is07){
-                    let msg = "A " + rxKind + " event receiver can only take a " + rxKind + " event sender, got transport: " + (senderInfo.transport || "unknown");
-                    let id = SyncLog.log("warning", "NMOS Connect", msg, {receiverId, sender:senderInfo.senderId});
-                    throw Object.assign(new LoggedError(msg, id), {refused:true});
-                }
-                let constraints = await this.readReceiverConstraints(device, receiver, receiverId);
-                patch = buildIs07ReceiverPatch(patch.sender_id ?? null, senderInfo.is07, constraints, (receiver.interface_bindings || []).length);
+            if(senderInfo.transport != rxKind || !senderInfo.is07){
+                let msg = "A " + rxKind + " event receiver can only take a " + rxKind + " event sender, got transport: " + (senderInfo.transport || "unknown");
+                let id = SyncLog.log("warning", "NMOS Connect", msg, {receiverId, sender:senderInfo.senderId});
+                throw Object.assign(new LoggedError(msg, id), {refused:true});
             }
+            let constraints = await this.readReceiverConstraints(device, receiver, receiverId);
+            patch = buildIs07ReceiverPatch(patch.sender_id ?? null, senderInfo.is07, constraints, (receiver.interface_bindings || []).length);
         }else{
         let receiverLegCount = await this.receiverLegCount(device, receiver, receiverId);
-        if(senderInfo.senderId == "disconnect" || senderInfo.transport == "rtp.mcast" || senderInfo.transport == "rtp"){
-            patch.transport_params = buildRtpTransportParams(receiverLegCount, sdpLegs, senderInfo.senderId == "disconnect");
+        if(senderInfo.transport == "rtp.mcast" || senderInfo.transport == "rtp"){
+            patch.transport_params = buildRtpTransportParams(receiverLegCount, sdpLegs);
         }else if(isIs07Kind(senderInfo.transport)){
             // An event sender has nothing an RTP receiver could join.
             SyncLog.log("warning", "NMOS Connect", "A " + senderInfo.transport + " event sender cannot feed a " + (transportKind(receiver.transport) || "non-IS-07") + " receiver.");
@@ -2281,28 +2276,8 @@ export class NmosRegistryConnector {
             };
         }
 
-        if(senderInfo.senderId == "disconnect"){
-            patch.master_enable = false;
-        }else{
-            patch.master_enable = true;
+        patch.master_enable = true;
         }
-        }
-        // Warum ????
-
-        //if (receiver.subscription.active) {
-        //if (!receiverInformation.active.master_enable) {
-            //if(senderInfo.senderId == "disconnect"){
-            //    patch.master_enable = false;
-            //}else{
-            //
-            //}
-        //}else{
-            //if(senderInfo.senderId == "disconnect"){
-            //    
-            //}else{
-            //    patch.master_enable = true;
-            //}
-        //}
 
         let controlHrefs = this.is05Hrefs(device);
         let patchHref = "";
