@@ -9,6 +9,7 @@
     import { getSearchTokens, tokenSearch, midSplit, transportFamily, transportsCompatible } from "../lib/functions";
     import MidLabel from "../lib/MidLabel.svelte";
     import SenderDialog from "../lib/SenderDialog.svelte";
+    import { switchFlow } from "../lib/activation";
     import ReceiverDialog from "../lib/ReceiverDialog.svelte";
     import ChannelMapDialog from "../lib/ChannelMapDialog.svelte";
     import { monitorStateName, monitorClassVal, monitorMsg } from "../lib/bcp008";
@@ -728,8 +729,13 @@
       const truncated = ()=>clipped(node) || Array.from(node.querySelectorAll(".cp-mid-head, .cp-mid-node")).some(clipped);
       const over = (e:any)=>{
         if(e.target && e.target.closest && e.target.closest(".cp-edit, .cp-mon")){
-          // The button's own tooltip takes over; the name steps back.
-          OverlayMenuService.tooltipObservable.next({ active:false, uipos:{x:0, y:0}, text:"" });
+          // The button's own tooltip takes over; the name steps back. It is
+          // up already (this event bubbles up from the button), so only a
+          // spot without one clears the name.
+          const own = e.target.closest("[data-tooltip]");
+          if(!own || !node.contains(own) || !own.getAttribute("data-tooltip")){
+            OverlayMenuService.tooltipObservable.next({ active:false, uipos:{x:0, y:0}, text:"" });
+          }
           return;
         }
         if(!current || !truncated()){ return; }
@@ -1776,12 +1782,6 @@
       ServerConnector.addFeedback(feedback)
     }
 
-    function activate(dev:any, flow:any, active:boolean){
-      ServerConnector.post((active?"disableFlow":"enableFlow"), {
-        id:flow.id,
-      }).finally(()=>{})
-    }
-
     // Disconnect is a broken link: red while the receiver runs, grey while
     // nothing is connected. Red follows the receiver (IS-04
     // subscription.active), not whether its sender is known -- one taking a
@@ -2066,7 +2066,7 @@
                               --><span class="cp-expand"></span><!--
                               --><span class="cp-label" class:cp-has-live={!!eventFlows[flow.id]} use:nameTooltip={flow.alias}><MidLabel text={flow.alias} /><!--
                                 --><span class="cp-edit">
-                                  {#if senderActivation}<span on:click={()=>activate(dev,flow, flow.active)} class="cp-button cp-button-power" class:cp-power-off={!flow.active} use:OverlayMenuService.tooltip data-tooltip={flow.active ? "Active – click to deactivate" : "Inactive – click to activate"}><Icon src={Power}></Icon></span>{/if}
+                                  {#if senderActivation}<span on:click={()=>switchFlow("sender", flow)} class="cp-button cp-button-power" class:cp-power-off={!flow.active} use:OverlayMenuService.tooltip data-tooltip={flow.active ? "Active – click to deactivate" : "Inactive – click to activate"}><Icon src={Power}></Icon></span>{/if}
                                 </span><!--
                                 -->{#if eventFlows[flow.id]}<span class={liveClass(eventFlows[flow.id])}>{#if eventFlows[flow.id].kind !== "val"}<span class="cp-live-dot"></span>{/if}<span class="cp-live-text">{eventFlows[flow.id].text}</span></span>{/if}<!--
                                 --></span><!--

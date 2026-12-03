@@ -154,21 +154,16 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
                 reject({ message: SENDER_ACTIVATION_OFF });
                 return;
             }
-            if(id.startsWith("nmos_")){
-                let nmosId = id.slice(5);
-                NmosRegistryConnector.instance.enableFlow(nmosId,disable);
-            }
-            resolve({});
+            // Answered once the device has, with how it went (ActivationResult).
+            if(typeof id !== "string" || !id.startsWith("nmos_")){ reject({ message: "Unknown sender." }); return; }
+            NmosRegistryConnector.instance.enableFlow(id.slice(5), disable).then(resolve, reject);
         });
     }
 
     enableReceiver(id:string, disable=false){
         return new Promise((resolve, reject) => {
-            if(id.startsWith("nmos_")){
-                let nmosId = id.slice(5);
-                NmosRegistryConnector.instance.enableReceiver(nmosId, disable);
-            }
-            resolve({});
+            if(typeof id !== "string" || !id.startsWith("nmos_")){ reject({ message: "Unknown receiver." }); return; }
+            NmosRegistryConnector.instance.enableReceiver(id.slice(5), disable).then(resolve, reject);
         });
     }
 

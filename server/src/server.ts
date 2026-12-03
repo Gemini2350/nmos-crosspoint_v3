@@ -1471,7 +1471,7 @@ server.addRoute("POST", "enableFlow","global", (client: WebsocketClient, query:s
     return new Promise((resolve, reject) => {
         crosspoint
             .enableFlow(postData.id, false)
-            .then((m) => resolve(m))
+            .then((data) => resolve({message:200, data:data}))
             .catch((m) => reject(m));
     });
 });
@@ -1480,7 +1480,7 @@ server.addRoute("POST", "disableFlow","global", (client: WebsocketClient, query:
     return new Promise((resolve, reject) => {
         crosspoint
             .enableFlow(postData.id, true)
-            .then((m) => resolve(m))
+            .then((data) => resolve({message:200, data:data}))
             .catch((m) => reject(m));
     });
 });
@@ -1489,7 +1489,7 @@ server.addRoute("POST", "enableReceiver","global", (client: WebsocketClient, que
     return new Promise((resolve, reject) => {
         crosspoint
             .enableReceiver(postData.id, false)
-            .then((m) => resolve(m))
+            .then((data) => resolve({message:200, data:data}))
             .catch((m) => reject(m));
     });
 });
@@ -1498,7 +1498,7 @@ server.addRoute("POST", "disableReceiver","global", (client: WebsocketClient, qu
     return new Promise((resolve, reject) => {
         crosspoint
             .enableReceiver(postData.id, true)
-            .then((m) => resolve(m))
+            .then((data) => resolve({message:200, data:data}))
             .catch((m) => reject(m));
     });
 });

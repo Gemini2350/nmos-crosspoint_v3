@@ -137,3 +137,10 @@ test("only RTP senders have a destination to set", () => {
     assert.equal(p.hasRtpDestination({ transport: p.TRANSPORT_MXL }), false);
     assert.equal(p.hasRtpDestination(undefined), false);
 });
+
+test("a device that says 200 but keeps master_enable did not switch", () => {
+    assert.equal(p.masterEnableRefused(false, { master_enable: false }), "");
+    assert.equal(p.masterEnableRefused(true, { master_enable: true }), "");
+    assert.match(p.masterEnableRefused(false, { master_enable: true }), /still true/);
+    for (const r of [undefined, null, {}, { master_enable: null }]) assert.equal(p.masterEnableRefused(false, r), "");
+});

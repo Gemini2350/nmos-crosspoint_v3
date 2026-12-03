@@ -98,8 +98,19 @@ label svg { width:20px;}
 }
 
 .overlay-tooltip {
-        position:absolute;
+        // In the top layer (popover, see OverlayMenu.svelte), placed in the
+        // window; the browser's own popover look is taken off.
+        position:fixed;
         z-index : 999;
+        right:auto;
+        bottom:auto;
+        width:max-content;
+        max-width:min(480px, calc(100vw - 16px));
+        padding:0;
+        border:none;
+        background:none;
+        overflow:visible;
+        pointer-events:none;
             span {
                 @apply menu shadow;
                 background-color: theme('colors.slate.700');
@@ -283,6 +294,13 @@ label svg { width:20px;}
     &.toast {
         z-index:900;
         inset-inline-end: 120px !important;
+        // Top layer (popover): the browser's own popover look is taken off.
+        top: auto;
+        left: auto;
+        border: none;
+        background: none;
+        overflow: visible;
+        color: inherit;
         .alert {
             display:flex;
             flex-direction:column;

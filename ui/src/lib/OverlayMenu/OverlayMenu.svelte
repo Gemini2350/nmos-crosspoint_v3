@@ -44,6 +44,29 @@ function closeAll(){
 }
 
 
+// The tooltip goes into the browser's top layer (Popover API): a window opened
+// with showModal() is there too and covered every tooltip of its own buttons.
+// What was shown last is on top, so it is shown anew with every text. It is
+// moved back in where it would stick out at the right or bottom edge. Without
+// the API (old browser) it stays a plain element, as before.
+function onTop(node:HTMLElement, data:any){
+    const place = ()=>{
+        const n = node as any;
+        try{
+            if(typeof n.showPopover === "function"){
+                if(n.matches(":popover-open")){ n.hidePopover(); }
+                n.showPopover();
+            }
+        }catch(e){}
+        node.style.margin = "0";
+        const r = node.getBoundingClientRect();
+        const dx = Math.max(0, r.right - (window.innerWidth - 4)), dy = Math.max(0, r.bottom - (window.innerHeight - 4));
+        if(dx > 0 || dy > 0){ node.style.margin = -Math.min(dy, r.top) + "px 0 0 " + -Math.min(dx, r.left) + "px"; }
+    };
+    place();
+    return { update(){ requestAnimationFrame(()=>{ if(node.isConnected) place(); }); } };
+}
+
 let tooltip = {
     active:false,
     uipos:{y:0,x:0,mx:0,my:0},
@@ -69,7 +92,7 @@ let tooltip = {
 </div>
 
 {#if tooltip.active}
-<div class="overlay-tooltip" style="left:{tooltip.uipos.x}px; top:{tooltip.uipos.y}px; transform:translate(-{tooltip.uipos.mx}%,-{tooltip.uipos.my}%);">
+<div class="overlay-tooltip" popover="manual" use:onTop={tooltip} style="left:{tooltip.uipos.x}px; top:{tooltip.uipos.y}px; transform:translate(-{tooltip.uipos.mx}%,-{tooltip.uipos.my}%);">
     <span>{tooltip.text}</span>
 </div>
 {/if}

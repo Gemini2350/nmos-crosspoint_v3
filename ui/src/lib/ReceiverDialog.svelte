@@ -9,6 +9,7 @@
   import OverlayMenuService from "./OverlayMenu/OverlayMenuService";
   import Bcp008Panel from "./Bcp008Panel.svelte";
   import NameEditor from "./NameEditor.svelte";
+  import { switchFlow } from "./activation";
   import { monitorStateName, monitorClassVal } from "./bcp008";
   import { copyText, downloadText, fileSafe } from "./clipboard";
   import { cmColor, wantsOf, routable, cellClassFromInput, stagedCount, channelRowLabel, outputHeading, stickyGrid, inputStarts } from "./channelMap";
@@ -73,7 +74,7 @@
   // ----- Header: activation (master_enable, as on Details) -----
   function toggleActive(){
     if(!flow) return;
-    ServerConnector.post(flow.active ? "disableReceiver" : "enableReceiver", { id: flow.id }).catch(()=>{});
+    switchFlow("receiver", flow);
   }
 
   // ----- BCP-008 -----

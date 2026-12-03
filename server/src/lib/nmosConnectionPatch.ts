@@ -153,6 +153,22 @@ export function buildSenderEnablePatch(transport: string, legCount: number, disa
     return patch;
 }
 
+/** How switching a sender or receiver on or off went, for the page's message. */
+export interface ActivationResult {
+    ok: boolean;
+    message: string;        // why not, "" when ok
+    log: number | string;   // id of the log entry
+}
+
+/**
+ * Did the device do it? IS-05 answers the PATCH with the resource as it is
+ * now; one that says 200 and keeps the old master_enable did not. "" = done.
+ */
+export function masterEnableRefused(wanted: boolean, response: any): string {
+    if (typeof response?.master_enable !== "boolean" || response.master_enable === wanted) return "";
+    return "answered 200, but its master_enable is still " + response.master_enable + ".";
+}
+
 /**
  * Whether the multicast lease manager may give a sender a group. Only an RTP
  * multicast sender takes one: an MXL, WebSocket or MQTT sender has no

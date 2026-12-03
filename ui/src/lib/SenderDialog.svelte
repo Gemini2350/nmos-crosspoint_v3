@@ -13,6 +13,7 @@
   import NameEditor from "./NameEditor.svelte";
   import AudioMonitorPlayer from "./AudioMonitor/AudioMonitorPlayer.svelte";
   import Headphones from "./AudioMonitor/Headphones.svelte";
+  import { switchFlow } from "./activation";
   import { senderSdp } from "./AudioMonitor/senderSdp";
   import { monitorStateName, monitorClassVal } from "./bcp008";
   import { copyText, downloadText, fileSafe } from "./clipboard";
@@ -94,7 +95,7 @@
   // the state follows once the device has answered.
   function toggleActive(){
     if(!flow) return;
-    ServerConnector.post(flow.active ? "disableFlow" : "enableFlow", { id: flow.id }).catch(()=>{});
+    switchFlow("sender", flow);
   }
 
   // ----- BCP-008 -----

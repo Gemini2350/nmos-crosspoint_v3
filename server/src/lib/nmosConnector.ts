@@ -25,7 +25,7 @@ import * as jsonpatch from 'fast-json-patch';
 
 import * as sdpTransform from 'sdp-transform';
 import { CrosspointAbstraction, CrosspointConnectionSenderInfo } from "./crosspointAbstraction";
-import { MxlEndpoint, SR_CTRL_TYPES, TRANSPORT_MXL, selectControlHrefs, transportKind, joinHref, mxlEndpointFromActive, resolvedMxlEndpoint, buildMxlReceiverPatch, buildMxlDisconnectPatch, buildRtpTransportParams, buildSenderEnablePatch, legCountOf, usesMulticastLease, hasRtpDestination, isIs07Kind, is07EndpointFromActive, buildIs07ReceiverPatch, buildIs07DisconnectPatch } from "./nmosConnectionPatch";
+import { MxlEndpoint, SR_CTRL_TYPES, TRANSPORT_MXL, selectControlHrefs, transportKind, joinHref, mxlEndpointFromActive, resolvedMxlEndpoint, buildMxlReceiverPatch, buildMxlDisconnectPatch, buildRtpTransportParams, buildSenderEnablePatch, legCountOf, ActivationResult, masterEnableRefused, usesMulticastLease, hasRtpDestination, isIs07Kind, is07EndpointFromActive, buildIs07ReceiverPatch, buildIs07DisconnectPatch } from "./nmosConnectionPatch";
 import { MulticastLeaseManager } from "./multicastLeaseManager";
 import { sameStream } from "./senderAlias";
 import { LeaseRetryGate } from "./leaseRetry";
@@ -2332,7 +2332,7 @@ export class NmosRegistryConnector {
 
 
 
-    async enableFlow(senderId:string, disable=false){
+    async enableFlow(senderId:string, disable=false):Promise<ActivationResult>{
 
         try{
             let sender = this.nmosState.senders[senderId];
@@ -2350,16 +2350,22 @@ export class NmosRegistryConnector {
                     patchHref = joinHref(href, "single/senders/" + senderId + "/staged");
                     return axios.patch(patchHref, patch, deviceRequest(30000));
                 });
-                SyncLog.log("success", "nmos", "Successfully " + (disable ? "disabled" : "enabled") + ": "+senderId, {href:patchHref, data:patch, status:result?.status, response:result?.data})
+                const not = masterEnableRefused(!disable, result?.data);
+                if(not){
+                    return { ok:false, message:"Device " + not, log:SyncLog.log("error", "nmos", "Sender "+senderId+" "+not, {href:patchHref, data:patch, status:result?.status, response:result?.data}) };
+                }
+                return { ok:true, message:"", log:SyncLog.log("success", "nmos", "Successfully " + (disable ? "disabled" : "enabled") + ": "+senderId, {href:patchHref, data:patch, status:result?.status, response:result?.data}) };
             }catch(e:any){
                 if(allUnreachable(e)){
-                    SyncLog.log("error", "nmos", "Sender "+senderId+": Connection API unreachable.", {controlHrefs, tried:e.tried, patch});
+                    return { ok:false, message:"Connection API unreachable.", log:SyncLog.log("error", "nmos", "Sender "+senderId+": Connection API unreachable.", {controlHrefs, tried:e.tried, patch}) };
                 }else if(axios.isAxiosError(e)){
-                    SyncLog.log("error", "nmos", "Sender "+senderId+" "+failedBecause(e.response?.status, e.response?.data, e.code),{controlHrefs,failedControl:patchHref,patch, status:e.response?.status, error:e.response?.data, message:e.message});
+                    const why = failedBecause(e.response?.status, e.response?.data, e.code);
+                    return { ok:false, message:"Device " + why, log:SyncLog.log("error", "nmos", "Sender "+senderId+" "+why,{controlHrefs,failedControl:patchHref,patch, status:e.response?.status, error:e.response?.data, message:e.message}) };
                 }
+                return { ok:false, message:e?.message || "Request failed.", log:"" };
             }
-        }catch(e){
-
+        }catch(e:any){
+            return { ok:false, message:"Sender not available in NMOS.", log:"" };
         }
 
     }
@@ -2370,12 +2376,11 @@ export class NmosRegistryConnector {
      * to activate / deactivate a receiver without changing its current
      * sender subscription (sender_id and transport_file stay in place).
      */
-    async enableReceiver(receiverId:string, disable=false){
+    async enableReceiver(receiverId:string, disable=false):Promise<ActivationResult>{
         try{
             let receiver = this.nmosState.receivers[receiverId];
             if(!receiver){
-                SyncLog.log("warning", "NMOS", "Cannot toggle receiver, unknown id: " + receiverId);
-                return;
+                return { ok:false, message:"Receiver not available in NMOS.", log:SyncLog.log("warning", "NMOS", "Cannot toggle receiver, unknown id: " + receiverId) };
             }
             let device = this.nmosState.devices[receiver.device_id];
             let controlHrefs = this.is05Hrefs(device);
@@ -2394,10 +2399,14 @@ export class NmosRegistryConnector {
                     patchHref = joinHref(href, "single/receivers/" + receiverId + "/staged");
                     return axios.patch(patchHref, patch, deviceRequest(30000));
                 });
-                SyncLog.log("success", "nmos", "Successfully " + (disable?"disabled":"enabled") + " receiver: " + receiverId, {href:patchHref, data:patch, status:result?.status, response:result?.data});
+                const not = masterEnableRefused(!disable, result?.data);
+                if(not){
+                    return { ok:false, message:"Device " + not, log:SyncLog.log("error", "nmos", "Receiver " + receiverId + " " + not, {href:patchHref, data:patch, status:result?.status, response:result?.data}) };
+                }
+                return { ok:true, message:"", log:SyncLog.log("success", "nmos", "Successfully " + (disable?"disabled":"enabled") + " receiver: " + receiverId, {href:patchHref, data:patch, status:result?.status, response:result?.data}) };
             }catch(e:any){
                 if(allUnreachable(e)){
-                    SyncLog.log("error", "nmos", "Receiver " + receiverId + ": Connection API unreachable.", {controlHrefs, tried:e.tried, patch});
+                    return { ok:false, message:"Connection API unreachable.", log:SyncLog.log("error", "nmos", "Receiver " + receiverId + ": Connection API unreachable.", {controlHrefs, tried:e.tried, patch}) };
                 }else if(axios.isAxiosError(e)){
                     let logBody:any = {controlHrefs, failedControl:patchHref, patch, status:e.response?.status};
                     if(e.response){
@@ -2406,10 +2415,14 @@ export class NmosRegistryConnector {
                     if(e.code != "ERR_BAD_REQUEST"){
                         logBody.message = e.message;
                     }
-                    SyncLog.log("error", "nmos", "Receiver " + receiverId + " " + failedBecause(e.response?.status, e.response?.data, e.code), logBody);
+                    const why = failedBecause(e.response?.status, e.response?.data, e.code);
+                    return { ok:false, message:"Device " + why, log:SyncLog.log("error", "nmos", "Receiver " + receiverId + " " + why, logBody) };
                 }
+                return { ok:false, message:e?.message || "Request failed.", log:"" };
             }
-        }catch(e){}
+        }catch(e:any){
+            return { ok:false, message:"Receiver not available in NMOS.", log:"" };
+        }
     }
 
 

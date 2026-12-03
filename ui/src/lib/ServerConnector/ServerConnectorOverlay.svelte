@@ -62,6 +62,20 @@ function click(feedback:any){
     }
 }
 
+// Over an open window too, see OverlayMenu.svelte. Behind such a window a
+// message can be read, but not clicked until the window is closed.
+function onTop(node:any, list:any[]){
+    const place = (l:any[])=>{
+        try{
+            if(typeof node.showPopover !== "function") return;
+            if(node.matches(":popover-open")){ node.hidePopover(); }
+            if(l.length > 0){ node.showPopover(); }
+        }catch(e){}
+    };
+    place(list);
+    return { update: place };
+}
+
 function doLogin(){
     authRequestModal.close();
     ServerConnector.doAuth(authUser,authPass);
@@ -121,7 +135,7 @@ function doLogin(){
 
 
 
-<div class="overlay-server-feedback toast toast-bottom toast-end">
+<div class="overlay-server-feedback toast toast-bottom toast-end" popover="manual" use:onTop={feedbackList}>
     {#each feedbackList as feedback}
         {#if !feedback.hidden }
             <div class="alert alert-{feedback.level}" on:click={()=>{click(feedback);}}>
@@ -140,6 +154,12 @@ function doLogin(){
                             {#each feedback.data.result.reasons as r}<span>{r}</span>{/each}
                         </span>
                     {/if}
+                {:else if feedback.data.type == "activation"}
+                    <span class="alert-title">{feedback.data.name}
+                        {#if feedback.data.ok}<span class={feedback.data.on ? "text-success" : "text-info"}>{feedback.data.on ? "activated" : "deactivated"}</span>
+                        {:else}<span class="text-error">not {feedback.data.on ? "activated" : "deactivated"}</span>{/if}
+                    </span>
+                    {#if !feedback.data.ok && feedback.data.reason}<span class="alert-detail"><span>{feedback.data.reason}</span></span>{/if}
                 {:else}
                     <span class="alert-title">{feedback.message}</span>
                 {/if}

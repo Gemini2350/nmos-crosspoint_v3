@@ -19,6 +19,7 @@
     import { senderSdp } from "../lib/AudioMonitor/senderSdp";
     import Headphones from "../lib/AudioMonitor/Headphones.svelte";
     import RenameDialog from "../lib/RenameDialog.svelte";
+    import { switchFlow } from "../lib/activation";
     import { legacyCopy, downloadText, fileSafe } from "../lib/clipboard";
     import ChannelMapDialog from "../lib/ChannelMapDialog.svelte";
 
@@ -659,9 +660,7 @@
     $: senderActivation = !sourceState || sourceState.senderActivation !== false;
     function toggleSenderActive(flow:SenderRow){
       if(!senderActivation) return;
-      // Same endpoint logic as crosspoint.svelte: enable when currently inactive, disable when active.
-      let endpoint = flow.active ? "disableFlow" : "enableFlow";
-      ServerConnector.post(endpoint, { id: flow.id }).catch(()=>{});
+      switchFlow("sender", flow);
     }
 
     // ----- Toggle receiver activation -----
@@ -669,8 +668,7 @@
     // sender_id staged from a previous connection, re-enabling will resume
     // reception. Disabling stops the stream but keeps the subscription.
     function toggleReceiverActive(recv:ReceiverRow){
-      let endpoint = recv.active ? "disableReceiver" : "enableReceiver";
-      ServerConnector.post(endpoint, { id: recv.id }).catch(()=>{});
+      switchFlow("receiver", recv);
     }
 
 
@@ -1129,6 +1127,11 @@
           <span class="det-node-name"
                 use:OverlayMenuService.tooltip
                 data-tooltip="NMOS Node with {grp.devices.length} devices — click to {nodeOpen ? "collapse" : "expand"}">{grp.label}</span>
+          <button on:click|stopPropagation={()=>openLabelEditor("node_" + grp.key, "node", nodeDev.nodeLabelRaw, nodeDev.nodeAlias || nodeDev.nodeLabelRaw)}
+                  class="det-icon-btn det-hover"
+                  use:OverlayMenuService.tooltip data-tooltip="Rename node">
+            <Icon src={Pencil}></Icon>
+          </button>
           {#if nodeDev.nodeAsset}
             <span class="det-asset" use:OverlayMenuService.tooltip data-tooltip={nodeDev.nodeAsset.tooltip}>{nodeDev.nodeAsset.text}</span>
           {/if}
@@ -1145,11 +1148,6 @@
             <Icon src={nodeDev.nodeHidden ? EyeSlash : Eye}></Icon>
           </button>
           <span class="det-head-actions det-hover">
-            <button on:click|stopPropagation={()=>openLabelEditor("node_" + grp.key, "node", nodeDev.nodeLabelRaw, nodeDev.nodeAlias || nodeDev.nodeLabelRaw)}
-                    class="det-icon-btn"
-                    use:OverlayMenuService.tooltip data-tooltip="Rename node">
-              <Icon src={Pencil}></Icon>
-            </button>
             {#if nodeUrl}
               <a href={nodeUrl} target="_blank" rel="noopener noreferrer"
                  class="det-icon-btn det-icon-link"
@@ -1187,6 +1185,10 @@
                     }"></span>
             {/if}
             <span class="det-card-title" use:OverlayMenuService.tooltip data-tooltip="{dev.tooltip}">{grp.grouped ? dev.shortLabel : dev.label}</span>
+            <button on:click|stopPropagation={()=>openLabelEditor(dev.id, "device", dev.name, dev.alias, nodeOfCard(dev, grp.grouped))} class="det-icon-btn det-hover"
+                    use:OverlayMenuService.tooltip data-tooltip="Rename">
+              <Icon src={Pencil}></Icon>
+            </button>
             {#if cardAsset(dev, grp.grouped)}
               <span class="det-asset" use:OverlayMenuService.tooltip data-tooltip={cardAsset(dev, grp.grouped).tooltip}>{cardAsset(dev, grp.grouped).text}</span>
             {/if}
@@ -1211,10 +1213,6 @@
               <Icon src={cardHidden(dev, grp.grouped) ? EyeSlash : Eye}></Icon>
             </button>
             <span class="det-head-actions det-hover">
-              <button on:click|stopPropagation={()=>openLabelEditor(dev.id, "device", dev.name, dev.alias, nodeOfCard(dev, grp.grouped))} class="det-icon-btn"
-                      use:OverlayMenuService.tooltip data-tooltip="Rename">
-                <Icon src={Pencil}></Icon>
-              </button>
               {#if dev.deviceUrl && !grp.grouped}
                 <a href={dev.deviceUrl} target="_blank" rel="noopener noreferrer"
                    class="det-icon-btn det-icon-link"

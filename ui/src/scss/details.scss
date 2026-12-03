@@ -167,7 +167,7 @@ $det-color-data:  theme('colors.blue.500');
         white-space: nowrap;
         color: theme('colors.base-content / 88%');
     }
-    .det-bw-item { display: inline-flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 132px; }
+    .det-bw-item { display: inline-flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 148px; }
     @media (max-width: 1050px) {
         .det-bw { gap: 12px; }
         .det-bw-item { min-width: 0; }
