@@ -20,6 +20,7 @@ import { WebsocketClient } from "./websocketClient";
 import { SyncObject } from "./syncObject";
 import { SyncLog } from "../syncLog";
 import { Identity } from "../oidc";
+import { ANY_ADDRESS, isAnyAddress } from "../listenAddress";
 
 // Permissions that exist without being written into users.json. "admin":
 // read and write for the group admin only (the single sign-on settings).
@@ -245,9 +246,24 @@ export class WebsocketSyncServer {
             res.sendFile(path.resolve("./") + "/public/index.html");
         });
 
-        const ls = this.httpServer = http.createServer({ maxHeaderSize: MAX_HEADER_BYTES }, this.server).listen(port, address, () => {
-            SyncLog.log("info", "Server", "Listening to: "+address+":"+port )
+        const ls = this.httpServer = http.createServer({ maxHeaderSize: MAX_HEADER_BYTES }, this.server);
+        ls.on("listening", () => {
+            const a:any = ls.address();
+            SyncLog.log("info", "Server", "Listening to: " + (a?.address ?? address) + ":" + (a?.port ?? port));
         });
+        const listen = (at:string) => ls.listen(port, at);
+        ls.on("error", (e:any) => {
+            // settings.server.address was ignored up to 4.94, so it can hold an
+            // address this host does not have: listen everywhere as before
+            // rather than not at all, and say so.
+            if(e?.code === "EADDRNOTAVAIL" && !isAnyAddress(address) && ls.listening === false){
+                SyncLog.log("error", "Server", "server.address " + address + " is not an address of this host. Listening on every interface (" + ANY_ADDRESS + ").");
+                listen(ANY_ADDRESS);
+                return;
+            }
+            throw e;
+        });
+        listen(address);
 
         ls.on("upgrade", (request, socket, head) => {
             // Path-registered upgrade handlers (e.g. /probe) speak their own

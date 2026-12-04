@@ -40,6 +40,7 @@ import { NmosNodeRegistration } from "./lib/NmosNode/NmosNodeRegistration";
 import { devicesFromInput, registrationFromInput, normaliseRegistration } from "./lib/virtualDevices";
 import { OidcSignIn, parseOidcConfig, mountOidcRoutes, testProvider } from "./lib/oidc";
 import { ssoView, ssoBlockFromInput, sameSignIn } from "./lib/ssoSettings";
+import { listenAddress } from "./lib/listenAddress";
 
 
 
@@ -116,14 +117,12 @@ try{
     SyncLog.log("error", "Settings", "Can not read Server Port from settings. Default to "+serverPort+".", e);
 }
 
-try{
-    if(settings.hasOwnProperty('server') && settings.server.hasOwnProperty('address')){
-        let serverAddressTemp = parseInt(settings.server.address);
-    }else{
-        throw new Error("Settings server address not a usable.");
+{
+    const listen = listenAddress(settings?.server?.address);
+    serverAddress = listen.address;
+    if(listen.problem){
+        SyncLog.log("error", "Settings", listen.problem + ". Listening on every interface (" + serverAddress + ").");
     }
-}catch(e){
-    SyncLog.log("error", "Settings", "Can not read Server Address from settings. Default to "+serverAddress+".", e);
 }
 
 // Make the server.port available to NmosNodeApi (used to build the

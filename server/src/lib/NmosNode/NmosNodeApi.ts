@@ -26,6 +26,7 @@
 
 import { parseVirtualSdp, buildVideoComponents } from "./sdpToNmos";
 import { SyncLog } from "../syncLog";
+import { advertisedListenAddress } from "../listenAddress";
 
 export class NmosNodeApi {
     public static instance: NmosNodeApi | null = null;
@@ -517,6 +518,8 @@ export class NmosNodeApi {
      * resources and SDPs). Lookup priority:
      *
      *   1) `settings.virtualNode.advertiseHost` — explicit operator override.
+     *      Then the address in `settings.server.address`, when the web
+     *      server listens on that one only: nothing else reaches us.
      *   2) Async detection result cached in `this.detectedAdvertiseHost`
      *      (populated by detectAdvertiseHostAsync(): a dgram.connect to the
      *      registry IP returns the kernel's chosen source IP, which handles
@@ -532,6 +535,10 @@ export class NmosNodeApi {
     private computeAdvertiseHost(): string {
         let cfg:string = (this.settings?.virtualNode?.advertiseHost || "").trim();
         if(cfg) return cfg;
+        try{
+            let only = advertisedListenAddress(this.settings?.server?.address, require("os").networkInterfaces());
+            if(only) return only;
+        }catch(e){}
         if(this.detectedAdvertiseHost) return this.detectedAdvertiseHost;
 
         let registryIp = this.settings?.staticNmosRegistries?.[0]?.ip || "";
