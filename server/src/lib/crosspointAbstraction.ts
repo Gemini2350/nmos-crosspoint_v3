@@ -5,7 +5,8 @@ import { error } from "console";
 import { matchConnections, requestCovers } from "./connectionMatch";
 import { sortDevices, sortDeviceFlows, viewRanks, placeDevices } from "./deviceOrder";
 import { NmosRegistryConnector } from "./nmosConnector";
-import { MulticastLeaseManager } from "./multicastLeaseManager";
+import { MulticastLeaseManager, RENEW_ADDRESS } from "./multicastLeaseManager";
+import { Followed, followKey, alreadyFollowed } from "./senderFollow";
 import { DdnsService } from "./ddnsService";
 import { Bcp008Monitor } from "./bcp008Monitor";
 import { Is07Monitor } from "./is07Monitor";
@@ -171,6 +172,15 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
         return new Promise((resolve, reject) => {
             if(id.startsWith("nmos_")){
                 let nmosId = id.slice(5);
+
+                // 0.0.0.0 in any leg: a new pair from the pool for the whole
+                // sender; what the other legs say in the same request is not
+                // used, the pair sets both.
+                if(Array.isArray(data?.legs) && data.legs.some((l:any) => typeof l?.multicast === "string" && l.multicast.trim() === RENEW_ADDRESS)){
+                    const why = NmosRegistryConnector.instance.renewSenderLease(nmosId);
+                    if(why){ reject({ message: why }); }else{ resolve({ message: 200, data: {} }); }
+                    return;
+                }
 
                 // 1) Update the Lease Manager first so it knows about the
                 //    manual override (or about an explicit "clear → reset").
@@ -1001,6 +1011,17 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
      * only when an actual change happened.
      */
     public reconnectReceiversOfSender( senderId:string ){
+        // One move per sender at a time, so the second of two triggers sees
+        // what the first did.
+        const prev = this.following.get(senderId) || Promise.resolve();
+        const next = prev.then(() => this.moveReceiversOfSender(senderId)).catch(() => {});
+        this.following.set(senderId, next);
+        next.then(() => { if(this.following.get(senderId) === next){ this.following.delete(senderId); } });
+    }
+    private following: Map<string, Promise<void>> = new Map();
+    private followed: Map<string, Followed> = new Map();
+
+    private async moveReceiversOfSender( senderId:string ){
         let nmos_senderId = "nmos_"+senderId
         let src:CrosspointFlow = null;
         for(let dev of this.crosspointState.devices){
@@ -1015,16 +1036,29 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
         }
         if(!src) return;
 
+        let dsts:CrosspointFlow[] = [];
         for(let dev of this.crosspointState.devices){
             for(let type of Object.keys(dev.receivers)){
                 for( let flow of dev.receivers[type]){
-                    if(flow.connectedFlow == nmos_senderId){
-                       let dst = flow;
-                       this.executeConnection(src,dst).then(()=>{}).catch(()=>{});
-                       SyncLog.log("info", "crosspoint", "Reconnecting receiver " + dst.id + " because sender " + src.id + " transport params changed.");
-                    }
+                    if(flow.connectedFlow == nmos_senderId){ dsts.push(flow); }
                 }
             }
+        }
+        if(dsts.length === 0) return;
+
+        // The same stream a moment ago: the receivers are there already.
+        let key = "";
+        try{ key = followKey(await NmosRegistryConnector.instance.connectionGetSenderInfo(senderId)); }catch(e){}
+        const now = Date.now();
+        if(alreadyFollowed(this.followed.get(senderId), key, now)){
+            SyncLog.log("verbose", "crosspoint", "Receivers of " + src.id + " follow its stream already; not reconnected again.");
+            return;
+        }
+        if(key){ this.followed.set(senderId, { key, at: now }); }
+
+        for(let dst of dsts){
+            this.executeConnection(src,dst).then(()=>{}).catch(()=>{});
+            SyncLog.log("info", "crosspoint", "Reconnecting receiver " + dst.id + " because sender " + src.id + " transport params changed.");
         }
     }
 

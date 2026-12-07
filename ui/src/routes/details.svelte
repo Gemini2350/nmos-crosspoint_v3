@@ -747,7 +747,9 @@
       ServerConnector.post("setMulticast", {
         id: flow.id,
         data: { legs }
-      }).catch(()=>{});
+      }).catch((e:any)=>{
+        ServerConnector.addFeedback({ level: "error", message: (e && e.message) ? e.message : "The change was not accepted." });
+      });
       cancelLegEdit();
     }
     function legEditKey(e:KeyboardEvent, flow:any){
@@ -1354,6 +1356,8 @@
                               <input type="text" class="det-leg-input det-leg-input-ip-{lKey.replace(/[:]/g,"_")} {liveConflict ? "det-leg-input-warn" : ""}"
                                      bind:value={legEditIps[leg.index]}
                                      on:keydown={(e)=>legEditKey(e, flow)}
+                                     use:OverlayMenuService.tooltip
+                                     data-tooltip={sourceState?.multicastDhcp ? "Empty = the address reserved for this sender in the multicast pool, 0.0.0.0 = a new one from the pool" : ""}
                                      placeholder="239.x.x.x" size="14" />
                               <span class="det-leg-colon">:</span>
                               <input type="number" class="det-leg-input det-leg-input-port"

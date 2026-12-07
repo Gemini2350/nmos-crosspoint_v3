@@ -330,7 +330,7 @@
           </div>
           <div class="sd-note">
             {legs.length > 1 ? "All legs go to the device in one IS-05 PATCH." : "Sent to the device as one IS-05 PATCH."}
-            {#if state?.multicastDhcp} Empty = the address reserved for this sender in the multicast pool.{/if}
+            {#if state?.multicastDhcp} Empty = the address reserved for this sender in the multicast pool, 0.0.0.0 = a new one from the pool.{/if}
           </div>
           {#if streamError}<div class="sd-error">{streamError}</div>{/if}
         {:else if flow.isVirtual}

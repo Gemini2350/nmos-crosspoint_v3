@@ -26,7 +26,7 @@ import * as jsonpatch from 'fast-json-patch';
 import * as sdpTransform from 'sdp-transform';
 import { CrosspointAbstraction, CrosspointConnectionSenderInfo } from "./crosspointAbstraction";
 import { MxlEndpoint, SR_CTRL_TYPES, TRANSPORT_MXL, selectControlHrefs, transportKind, joinHref, mxlEndpointFromActive, resolvedMxlEndpoint, buildMxlReceiverPatch, buildDisconnectPatch, buildRtpTransportParams, buildSenderEnablePatch, legCountOf, ActivationResult, masterEnableRefused, usesMulticastLease, hasRtpDestination, isIs07Kind, is07EndpointFromActive, buildIs07ReceiverPatch } from "./nmosConnectionPatch";
-import { MulticastLeaseManager } from "./multicastLeaseManager";
+import { MulticastLeaseManager, RENEW_ADDRESS } from "./multicastLeaseManager";
 import { sameStream } from "./senderAlias";
 import { LeaseRetryGate } from "./leaseRetry";
 import { DdnsService } from "./ddnsService";
@@ -2766,7 +2766,34 @@ export class NmosRegistryConnector {
         try{ this.reconcileSenderWithLease(senderId); }catch(e){}
     }
 
-    private reconcileSenderWithLease(senderId:string, forceReconnect:boolean = false){
+    /**
+     * "0.0.0.0" typed as a sender's multicast (sender window, Details): its
+     * lease goes back to the pool and it is moved to a new pair at once.
+     * Connected receivers follow as after any other change of the address
+     * (Setup: reconnect receivers on sender change). "" = done or waiting
+     * for the sender; otherwise why not.
+     */
+    public renewSenderLease(senderId:string): string {
+        const manager = MulticastLeaseManager.instance;
+        if(!manager || !manager.isEnabled()){
+            return RENEW_ADDRESS + " draws a new address from the multicast pool, and Multicast DHCP is off.";
+        }
+        const sender = this.nmosState.senders[senderId];
+        if(!sender){ return "Sender not available in NMOS."; }
+        if(!usesMulticastLease(sender)){ return "This sender takes no address from the multicast pool."; }
+        const old = manager.renewLease(senderId);
+        this.reconcileSenderWithLease(senderId, false, true);
+        const now = manager.getLease(senderId);
+        const pair = (l:any) => l ? l.primaryIp + " / " + l.secondaryIp : "none";
+        SyncLog.log("info", "Multicast Lease", "Renewed sender " + senderId + ": " + pair(old) + " → " +
+            (now ? pair(now) : (sender.subscription?.active ? "waiting for a free pair or its bitrate" : "when it is switched on")) + ".");
+        if(!now && sender.subscription?.active && !manager.getSendersWaitingForBitrate().includes(senderId)){
+            return "Its pool has no free address. It keeps the one it has.";
+        }
+        return "";
+    }
+
+    private reconcileSenderWithLease(senderId:string, forceReconnect:boolean = false, now:boolean = forceReconnect){
         let manager = MulticastLeaseManager.instance;
         if(!manager){ return; }
 
@@ -2830,11 +2857,11 @@ export class NmosRegistryConnector {
             // earlier IS-05 fetch failed silently. Trigger a fresh fetch and
             // recurse so the PATCH actually goes out instead of getting
             // stuck waiting for the next external trigger.
-            if(!hadLeaseBefore || forceReconnect){
+            if(!hadLeaseBefore || now){
                 try{
                     this.refreshSenderActive(senderId).then((ok:boolean)=>{
                         if(ok){
-                            try{ this.reconcileSenderWithLease(senderId, forceReconnect); }catch(e){}
+                            try{ this.reconcileSenderWithLease(senderId, forceReconnect, now); }catch(e){}
                         }
                     }).catch(()=>{});
                 }catch(e){}
@@ -2870,11 +2897,11 @@ export class NmosRegistryConnector {
         }
         // Paced (leaseRetry): a device that refuses the PATCH, or takes it and
         // does not apply it, leaves /active as it was, and every refresh of
-        // it lands here again. Only "Renew from Pool" skips the wait.
+        // it lands here again. Only a renewal skips the wait.
         const key = target.join(",");
-        const now = Date.now();
-        if(!this.leaseRetry.mayTry(senderId, key, now, forceReconnect).ok){ return; }
-        const attempt = this.leaseRetry.begin(senderId, key, now);
+        const at = Date.now();
+        if(!this.leaseRetry.mayTry(senderId, key, at, now).ok){ return; }
+        const attempt = this.leaseRetry.begin(senderId, key, at);
         SyncLog.log("info", "Multicast Lease", "Reconciling sender " + senderId + " to lease addresses" +
             (attempt > 1 ? " (attempt " + attempt + ")" : "") + ".", {legs});
         // The PATCH triggers another getSenderActive, which lands here again

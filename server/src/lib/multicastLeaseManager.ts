@@ -83,6 +83,10 @@ const BITRATE_WAIT_MS = 60_000;
 
 const STATE_PATH = "./state/multicastLeases.json";
 
+/** Typed as a sender's multicast, this address means: give the sender's
+ *  pair back and draw a new one from the pool. */
+export const RENEW_ADDRESS = "0.0.0.0";
+
 export class MulticastLeaseManager {
     private static _instance: MulticastLeaseManager | null = null;
     public static get instance(): MulticastLeaseManager | null { return this._instance; }
@@ -106,6 +110,10 @@ export class MulticastLeaseManager {
     // "<sender>|<pool>" already warned about a full pool — once, not on
     // every reconcile.
     private fullWarned: Set<string> = new Set();
+
+    // Senders whose lease was renewed: id → Leg 1 address of the old pair,
+    // which they get back only when their pool has no other free pair.
+    private avoidPair: Map<string, string> = new Map();
 
     private onChange: (() => void) | null = null;
 
@@ -244,6 +252,7 @@ export class MulticastLeaseManager {
             return null;
         }
         for (const k of Array.from(this.fullWarned)) { if (k.startsWith(args.senderId + "|")) this.fullWarned.delete(k); }
+        this.avoidPair.delete(args.senderId);
 
         const lease: MulticastLease = {
             createdAt: new Date().toISOString(),
@@ -455,6 +464,21 @@ export class MulticastLeaseManager {
 
         this.persist();
         this.notifyChange();
+    }
+
+    /**
+     * "0.0.0.0" typed as a sender's multicast: its pair and its manual
+     * addresses go back to the pool, and the next ensureLease draws a new
+     * pair, from the pool its bitrate belongs to now. The old pair comes back
+     * only when that pool has no other one free. Returns the old lease, null
+     * when the sender had none.
+     */
+    renewLease(senderId: string): MulticastLease | null {
+        const old = this.leases[senderId];
+        if (!old) return null;
+        this.releaseLeases([senderId]);
+        this.avoidPair.set(senderId, old.primaryIp);
+        return old;
     }
 
     /** Release all leases for the given sender IDs (used on device delete). */
@@ -743,25 +767,31 @@ export class MulticastLeaseManager {
         }catch(e){}
 
         const pairs = pairCount(pool);
-        let scanned = 0;
-        let ip = cursor;
-        while (scanned < pairs) {
-            if (ip + 1 > pool.end) {
-                ip = firstOdd;
+        const scan = (avoid: string) => {
+            let scanned = 0;
+            let ip = cursor;
+            while (scanned < pairs) {
+                if (ip + 1 > pool.end) {
+                    ip = firstOdd;
+                }
+                const primStr = this.uint32ToIp(ip);
+                const secStr  = this.uint32ToIp(ip + 1);
+                const taken =
+                    this.ipToSender.has(primStr) || this.ipToSender.has(secStr) ||
+                    externalIps.has(primStr)     || externalIps.has(secStr) ||
+                    primStr === avoid;
+                if (!taken) {
+                    this.cursors.set(pool.key, (ip + 2) >>> 0);
+                    return { primary: primStr, secondary: secStr };
+                }
+                ip = (ip + 2) >>> 0;
+                scanned += 1;
             }
-            const primStr = this.uint32ToIp(ip);
-            const secStr  = this.uint32ToIp(ip + 1);
-            const taken =
-                this.ipToSender.has(primStr) || this.ipToSender.has(secStr) ||
-                externalIps.has(primStr)     || externalIps.has(secStr);
-            if (!taken) {
-                this.cursors.set(pool.key, (ip + 2) >>> 0);
-                return { primary: primStr, secondary: secStr };
-            }
-            ip = (ip + 2) >>> 0;
-            scanned += 1;
-        }
-        return null;
+            return null;
+        };
+        // A renewed sender gets another pair while there is one.
+        const avoid = this.avoidPair.get(forSenderId) || "";
+        return scan(avoid) || (avoid ? scan("") : null);
     }
 
 
