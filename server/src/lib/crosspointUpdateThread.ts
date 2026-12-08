@@ -341,13 +341,14 @@ class CrosspointUpdateThread{
             }
         }
 
-        // Drag & drop on the Crosspoint page: the main thread worked out
-        // which devices get which number (deviceOrder.placeDevices).
+        // Drag & drop on the Crosspoint page and a node's Sorting field on
+        // the Details page: the main thread worked out which devices get
+        // which number (deviceOrder.placeDevices / numberBlock); -1 clears.
         if(change.action == "setdevicenums" && change.nums && typeof change.nums === "object"){
             for(const devId of Object.keys(change.nums)){
                 const dev = this.crosspointShadow.devices[devId];
                 const num = Number.parseInt("" + change.nums[devId]);
-                if(!dev || !(num > 0 && Number.isSafeInteger(num)) || dev.num === num){ continue; }
+                if(!dev || !(num === -1 || (num > 0 && Number.isSafeInteger(num))) || dev.num === num){ continue; }
                 dev.num = num;
                 changed = true;
                 if(num >= this.nextDeviceNum){ this.nextDeviceNum = num + 1; }

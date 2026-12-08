@@ -124,6 +124,39 @@ export function viewRanks(devices: any[]): { [id: string]: { name: number, type:
     return out;
 }
 
+// ----- A node's number -----
+
+/**
+ * Gives the devices `block` (a node's, kept in their order) the numbers
+ * `num`, `num + 1`, ... and returns the sorting numbers that change. A device
+ * outside the block that holds one of them moves back behind the block, and
+ * the ones behind it only as far as a number is taken. -1 clears the
+ * block's numbers and moves nobody else. `seq` is every device in its
+ * current order (sortDevices). Returns null for an unknown block or a number
+ * that is neither -1 nor a positive safe integer.
+ */
+export function numberBlock(seq: Array<{ id: string, num: number }>, block: string[], num: any): { [id: string]: number } | null {
+    const inBlock = new Set(block);
+    const blockSeq = seq.filter((d) => inBlock.has(d.id));
+    if (blockSeq.length === 0 || blockSeq.length !== inBlock.size) return null;
+    const n = typeof num === "number" ? num : Number.parseInt("" + num);
+    if (!(n === -1 || (n > 0 && Number.isSafeInteger(n + blockSeq.length)))) return null;
+    const changes: { [id: string]: number } = {};
+    const set = (d: { id: string, num: number }, v: number) => { if (d.num !== v) changes[d.id] = v; };
+    if (n === -1) {
+        blockSeq.forEach((d) => set(d, -1));
+        return changes;
+    }
+    blockSeq.forEach((d, i) => set(d, n + i));
+    let cur = n + blockSeq.length - 1;
+    for (const d of seq) {
+        if (inBlock.has(d.id) || !isNumbered(d.num) || d.num < n) continue;
+        if (d.num > cur) break;
+        set(d, cur + 1); cur += 1;
+    }
+    return changes;
+}
+
 // ----- Drag & drop -----
 
 /**

@@ -3,7 +3,7 @@ import { SyncObject } from "./SyncServer/syncObject";
 import { LoggedError, SyncLog } from "./syncLog";
 import { error } from "console";
 import { matchConnections, requestCovers } from "./connectionMatch";
-import { sortDevices, sortDeviceFlows, viewRanks, placeDevices } from "./deviceOrder";
+import { sortDevices, sortDeviceFlows, viewRanks, placeDevices, numberBlock } from "./deviceOrder";
 import { NmosRegistryConnector } from "./nmosConnector";
 import { MulticastLeaseManager, RENEW_ADDRESS } from "./multicastLeaseManager";
 import { Followed, followKey, alreadyFollowed } from "./senderFollow";
@@ -267,10 +267,34 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
         return "";
     }
 
+    /**
+     * The Sorting field of a node on the Details page: its devices take the
+     * number and the following ones, in their order; devices in the way move
+     * back (deviceOrder.numberBlock). -1 clears their numbers.
+     */
+    private numberNodeRequest(data:any): string {
+        const devs:any[] = Array.isArray(this.crosspointState?.devices) ? this.crosspointState.devices : [];
+        if(typeof data.nodeId !== "string" || !data.nodeId){ return "no node"; }
+        const block = devs.filter((d:any) => d.nodeId === data.nodeId).map((d:any) => d.id);
+        if(block.length === 0){ return "unknown node"; }
+        const changes = numberBlock(devs.map((d:any) => ({ id: d.id, num: d.num })), block, data.num);
+        if(!changes){ return "not a number"; }
+        if(Object.keys(changes).length > 0){
+            this.worker.postMessage(JSON.stringify({ crosspointChanges: { action: "setdevicenums", nums: changes } }));
+            SyncLog.log("info", "Crosspoint", "Node " + data.nodeId + (data.num === -1 ? ": sorting numbers cleared" : " numbered from " + data.num) +
+                " (" + Object.keys(changes).length + " sorting number" + (Object.keys(changes).length === 1 ? "" : "s") + " changed).", { changes });
+        }
+        return "";
+    }
+
     crosspointApi(data:any){
         if(data && data.action === "placedevices"){
             const why = this.placeDevicesRequest(data);
             return why ? Promise.reject({ status: 400, message: "Cannot move: " + why }) : Promise.resolve({});
+        }
+        if(data && data.action === "numbernode"){
+            const why = this.numberNodeRequest(data);
+            return why ? Promise.reject({ status: 400, message: "Cannot number the node: " + why }) : Promise.resolve({});
         }
         return new Promise((resolve, reject) => {
             // Intercept device-delete here so the Multicast Lease Manager can
@@ -2115,6 +2139,14 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
         let nodeBandwidth:{ [nodeId:string]: Bandwidth } = {};
         for(const id of Object.keys(nodeSums)){ nodeBandwidth[id] = bandwidthOf(nodeSums[id].tx, nodeSums[id].rx); }
         (this.crosspointState as CrosspointState).nodeBandwidth = nodeBandwidth;
+        // The node's sorting number: the lowest of its devices, which is
+        // where it stands in the order (the Details page shows it on the
+        // node's head).
+        let nodeNum:{ [nodeId:string]: number } = {};
+        for(const d of (this.crosspointState.devices || []) as CrosspointDevice[]){
+            if(d.nodeId && d.num > 0 && !(nodeNum[d.nodeId] <= d.num)){ nodeNum[d.nodeId] = d.num; }
+        }
+        (this.crosspointState as CrosspointState).nodeNum = nodeNum;
 
         // Pass 4: the hover card of every sender (senderCard.ts).
         for(const sf of cardSenders){
@@ -2447,6 +2479,7 @@ export interface CrosspointState {
     activeLegIps?:{ [legIndex:number]: { [ip:string]: Array<{id:string,label:string}> } },
     // Per NMOS node id: the sum of its devices' bandwidth.
     nodeBandwidth?:{ [nodeId:string]: Bandwidth }
+    nodeNum?:{ [nodeId:string]: number }
 }
 
 

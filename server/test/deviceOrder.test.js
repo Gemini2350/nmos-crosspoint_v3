@@ -185,3 +185,32 @@ test("a move that makes no sense changes nothing", () => {
     assert.equal(o2.placeDevices(seq("A:1 B:2"), ["A"], "A"), null);
     assert.equal(o2.placeDevices(seq("A:1 B:2"), ["A"], "nope"), null);
 });
+
+test("a node's number: its devices take it and the next ones, devices in the way move back", () => {
+    // node N = (N1, N2) to 2: B and C were on 2 and 3, they go behind it
+    assert.deepEqual(o2.numberBlock(seq("A:1 B:2 C:3 N1:7 N2:8"), ["N1", "N2"], 2), { N1: 2, N2: 3, B: 4, C: 5 });
+    // only as far as a number is taken: B moves off 2, C on 5 and D stay
+    assert.deepEqual(o2.numberBlock(seq("A:1 B:2 C:5 D:9 N1:20 N2:21"), ["N1", "N2"], 2), { N1: 2, N2: 3, B: 4 });
+    assert.deepEqual(o2.numberBlock(seq("A:1 B:2 C:4 D:5 D2:9 N1:20 N2:21"), ["N1", "N2"], 3), { N1: 3, N2: 4, C: 5, D: 6 });
+    // to a free number far behind: nobody else moves
+    assert.deepEqual(o2.numberBlock(seq("A:1 N1:2 N2:3 B:4"), ["N1", "N2"], 50), { N1: 50, N2: 51 });
+    // onto its own numbers: nothing changes
+    assert.deepEqual(o2.numberBlock(seq("A:1 N1:2 N2:3 B:4"), ["N1", "N2"], 2), {});
+    // the string from the UI counts too
+    assert.deepEqual(o2.numberBlock(seq("A:1 N1:5"), ["N1"], "1"), { N1: 1, A: 2 });
+});
+
+test("a node's number: unnumbered devices of the node get numbers, others stay unnumbered", () => {
+    assert.deepEqual(o2.numberBlock(seq("A:1 N1:-1 N2:-1 B:-1"), ["N1", "N2"], 1), { N1: 1, N2: 2, A: 3 });
+});
+
+test("a node's number: -1 clears the node's numbers and nobody else's", () => {
+    assert.deepEqual(o2.numberBlock(seq("A:1 N1:2 N2:3 B:4"), ["N1", "N2"], -1), { N1: -1, N2: -1 });
+});
+
+test("a node's number that makes no sense changes nothing", () => {
+    assert.equal(o2.numberBlock(seq("A:1 B:2"), ["X"], 1), null);
+    assert.equal(o2.numberBlock(seq("A:1 B:2"), ["A"], 0), null);
+    assert.equal(o2.numberBlock(seq("A:1 B:2"), ["A"], "abc"), null);
+    assert.equal(o2.numberBlock(seq("A:1 B:2"), ["A"], Number.MAX_SAFE_INTEGER), null);
+});

@@ -6,7 +6,7 @@
     import { Icon, MagnifyingGlass, Pencil, ChevronRight,
        VideoCamera, Microphone, DocumentText,
        CodeBracketSquare, ArrowTopRightOnSquare,
-       Clock, ChevronDoubleDown, ChevronDoubleUp, ArrowsRightLeft, Eye, EyeSlash, Tag
+       ChevronDoubleDown, ChevronDoubleUp, ArrowsRightLeft, Eye, EyeSlash, Tag
      } from "svelte-hero-icons";
 
     import ScrollArea from "../lib/ScrollArea.svelte";
@@ -663,8 +663,40 @@
     // (GMID / lock are node-level properties anyway).
     function nodeGroupDotClass(grp:NodeGroup){
       if(grp.devices.every(d => !d.available)){ return "error"; }
-      let rep = grp.devices.find(d => d.available) || grp.devices[0];
-      return deviceDotClass(rep);
+      return deviceDotClass(nodeRep(grp));
+    }
+    function nodeRep(grp:NodeGroup):DeviceRow{
+      return grp.devices.find(d => d.available) || grp.devices[0];
+    }
+
+    // The status dot is availability and PTP in one: red offline, yellow
+    // online but not locked to the accepted Grand-Master, green online and
+    // locked to it, or online when none is set. The tooltip says which.
+    function dotTip(dev:DeviceRow, cls:string){
+      if(cls === "error"){ return "Offline"; }
+      const want = normaliseGmid(acceptableGmid);
+      let ptp = !dev.gmid ? "no PTP clock" :
+                !dev.gmidLocked ? "PTP not locked (Grand-Master " + dev.gmid + ")" :
+                want && normaliseGmid(dev.gmid) === want ? "PTP locked to the accepted Grand-Master " + dev.gmid :
+                "PTP locked to " + dev.gmid;
+      return "Online · " + ptp + (want && cls !== "success" ? "; the accepted Grand-Master is " + acceptableGmid : "");
+    }
+
+    // The node's sorting number: the lowest of its devices (server:
+    // crosspointState.nodeNum). Setting it gives its devices that number and
+    // the following ones, in their order; devices in the way move back.
+    // Empty clears their numbers.
+    function nodeNumOf(grp:NodeGroup):number{
+      const n = sourceState?.nodeNum?.[grp.key];
+      return typeof n === "number" && n > 0 ? n : -1;
+    }
+    function changeNodeNum(grp:NodeGroup, e:Event){
+      let input = e.currentTarget as HTMLInputElement;
+      let v = input.value.trim();
+      let num = v === "" ? -1 : (/^\d+$/.test(v) ? Number(v) : 0);
+      const back = () => { const n = nodeNumOf(grp); input.value = n > 0 ? ("" + n) : ""; };
+      if(!(num === -1 || (num > 0 && Number.isSafeInteger(num)))){ back(); return; }
+      ServerConnector.post("crosspoint", { action:"numbernode", nodeId: grp.key, num }).catch(back);
     }
 
     // Node-group header click: fold the whole group down to its single
@@ -687,15 +719,6 @@
       if(row.codec)  parts.push(row.codec);
       if(row.format) parts.push(row.format);
       return parts.join(" · ");
-    }
-
-    // PTP state for the small clock icon in the card header. "ok" = locked
-    // (and matching the accepted GMID when one is configured), otherwise warn.
-    function ptpOk(dev:DeviceRow){
-      if(!dev.gmid || !dev.gmidLocked) return false;
-      let want = normaliseGmid(acceptableGmid);
-      if(!want) return true;
-      return normaliseGmid(dev.gmid) === want;
     }
 
 
@@ -1172,23 +1195,18 @@
         </div>
       {:else if grp.grouped}
         {@const nodeDot = nodeGroupDotClass(grp)}
-        {@const ptpDev = grp.devices.find(d => d.gmid)}
         {@const nodeUrl = (grp.devices.find(d => d.deviceUrl) || {deviceUrl:""}).deviceUrl}
         {@const nodeDev = grp.devices[0]}
         <!-- Tooltip sits on the NAME span, not the container — a container
-             tooltip would fire on bubbled mouseover and override the dot /
-             clock tooltips (GMID would never show). -->
+             tooltip would fire on bubbled mouseover and override the dot's
+             (GMID would never show). -->
         <div class="det-node-head" class:is-hidden={nodeDev.nodeHidden} on:click={()=>toggleNodeGroup(grp)}>
           <span class={"det-chevron" + (nodeOpen ? " det-chevron-open" : "")}>
             <Icon src={ChevronRight}></Icon>
           </span>
           <span class={"det-device-dot det-device-dot-" + nodeDot}
                 use:OverlayMenuService.tooltip
-                data-tooltip="{
-                  nodeDot === "error"   ? "Node unavailable" :
-                  nodeDot === "success" ? (acceptableGmid ? "PTP locked to accepted Grand-Master" : "Node available") :
-                  (ptpDev ? "PTP locked to "+ptpDev.gmid+" — does not match accepted GMID" : "No PTP lock detected")
-                }"></span>
+                data-tooltip={dotTip(nodeRep(grp), nodeDot)}></span>
           <span class="det-node-name"
                 use:OverlayMenuService.tooltip
                 data-tooltip={headTip(grp.label, nodeDev.nodeNotes, grp.tx, grp.rx, grp.bandwidth, grp.devices.length, "Click to " + (nodeOpen ? "collapse" : "expand"))}>{grp.label}</span>
@@ -1197,16 +1215,6 @@
                   use:OverlayMenuService.tooltip data-tooltip="Edit name, description and tags">
             <Icon src={Pencil}></Icon>
           </button>
-          {#if nodeDev.nodeAsset}
-            <span class="det-asset" use:OverlayMenuService.tooltip data-tooltip={nodeDev.nodeAsset.tooltip}>{nodeDev.nodeAsset.text}</span>
-          {/if}
-          {#if ptpDev}
-            <span class={"det-ptp " + (ptpOk(ptpDev) ? "det-ptp-ok" : "det-ptp-warn")}
-                  use:OverlayMenuService.tooltip
-                  data-tooltip="{ptpDev.gmidLocked ? "PTP locked to GMID " + ptpDev.gmid : "PTP clock present but not locked — GMID " + ptpDev.gmid}">
-              <Icon src={Clock}></Icon>
-            </span>
-          {/if}
           <button on:click|stopPropagation={()=>toggleHidden("node_" + grp.key)} class="det-icon-btn" class:det-hover={!nodeDev.nodeHidden}
                   aria-label="Hidden in the Crosspoint" aria-pressed={nodeDev.nodeHidden}
                   use:OverlayMenuService.tooltip data-tooltip={nodeDev.nodeHidden ? "Whole node hidden in the Crosspoint – click to show it there" : "Hide the whole node in the Crosspoint, devices it gets later included"}>
@@ -1222,6 +1230,20 @@
               </a>
             {/if}
           </span>
+          <span class="det-head-spacer"></span>
+          {#if nodeDev.nodeAsset}
+            <span class="det-asset" use:OverlayMenuService.tooltip data-tooltip={nodeDev.nodeAsset.tooltip}>{nodeDev.nodeAsset.text}</span>
+          {/if}
+          <span class="det-num det-slot" use:OverlayMenuService.tooltip
+                data-tooltip="Sorting number of the node: its devices take this number and the following ones, in their order; devices in the way move back. Empty clears their numbers.">
+            <span class="det-num-label" aria-hidden="true">Sorting</span>
+            <input type="text" inputmode="numeric" class="det-num-input" placeholder="#"
+                   aria-label="Sorting number of the node"
+                   value={nodeNumOf(grp) > 0 ? nodeNumOf(grp) : ""}
+                   on:click|stopPropagation
+                   on:keydown={deviceNumKey}
+                   on:change={(e)=>changeNodeNum(grp, e)} />
+          </span>
         </div>
       {/if}
       {#if nodeOpen}
@@ -1235,31 +1257,17 @@
               <Icon src={ChevronRight}></Icon>
             </span>
             {#if !inNode}
-              <!-- Status dot / PTP clock / web-UI link are node-level facts;
+              <!-- Status dot (with PTP) / web-UI link are node-level facts;
                    inside a node group they live once in the group header. -->
               <span class={"det-device-dot det-device-dot-" + dotClass}
                     use:OverlayMenuService.tooltip
-                    data-tooltip="{
-                      dotClass === "error"   ? "Device unavailable" :
-                      dotClass === "success" ? (acceptableGmid ? "PTP locked to accepted Grand-Master" : "Device available") :
-                      (dev.gmid ? "PTP locked to "+dev.gmid+" — does not match accepted GMID" : "No PTP lock detected")
-                    }"></span>
+                    data-tooltip={dotTip(dev, dotClass)}></span>
             {/if}
             <span class="det-card-title" use:OverlayMenuService.tooltip data-tooltip={headTip(dev.tooltip, dev.notes, dev.senders.length, dev.receivers.length, dev.bandwidth)}>{inNode ? dev.shortLabel : dev.label}</span>
             <button on:click|stopPropagation={()=>openLabelEditor(dev.id, "device", dev.name, dev.alias, nodeOfCard(dev, inNode), dev.notes)} class="det-icon-btn det-hover"
                     use:OverlayMenuService.tooltip data-tooltip="Edit name, description and tags">
               <Icon src={Pencil}></Icon>
             </button>
-            {#if cardAsset(dev, inNode)}
-              <span class="det-asset" use:OverlayMenuService.tooltip data-tooltip={cardAsset(dev, inNode).tooltip}>{cardAsset(dev, inNode).text}</span>
-            {/if}
-            {#if dev.gmid && !inNode}
-              <span class={"det-ptp " + (ptpOk(dev) ? "det-ptp-ok" : "det-ptp-warn")}
-                    use:OverlayMenuService.tooltip
-                    data-tooltip="{dev.gmidLocked ? "PTP locked to GMID " + dev.gmid : "PTP clock present but not locked — GMID " + dev.gmid}">
-                <Icon src={Clock}></Icon>
-              </span>
-            {/if}
             {#if dev.channelMap}
               <button class="det-cm-pill"
                       on:click|stopPropagation={()=>cmDialog.open(dev.id)}
@@ -1284,6 +1292,9 @@
               {/if}
             </span>
             <span class="det-head-spacer"></span>
+            {#if cardAsset(dev, inNode)}
+              <span class="det-asset" use:OverlayMenuService.tooltip data-tooltip={cardAsset(dev, inNode).tooltip}>{cardAsset(dev, inNode).text}</span>
+            {/if}
             {#if !dev.available}
               <button class="btn btn-sm det-device-forget"
                       on:click|stopPropagation={()=>openForgetDialog(dev)}
