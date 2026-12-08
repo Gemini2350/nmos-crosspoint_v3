@@ -14,6 +14,7 @@ import { flowCapAttrs, capSignature, acceptedSignatures, capsSummary } from "./r
 import { clashingOwners } from "./senderAlias";
 import { senderCard, receiverCard, SenderCard } from "./senderCard";
 import { assetInfo, AssetInfo } from "./assetInfo";
+import { resourceNotes, buildNotesPatch, buildNotesResetPatch, ResourceNotes, WantedNotes } from "./annotationNotes";
 import { senderActivationAllowed, autoActivateAllowed, SENDER_ACTIVATION_OFF } from "./senderActivation";
 import { buildChannelMapView, sortChannelMapView, outputSegments, receiverTargets, checkOutputMap, mapAction, WantedChannel, ChannelMapLookup, ChannelMapInput, ChannelMapOutput, ChannelMapSegment, ChannelMapTarget } from "./is08";
 
@@ -483,6 +484,34 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
         await conn.annotateLabel(kind, nmosId, label);
         try{ await this.changeAlias(id, ""); }catch(e){}
         return { message: 200 };
+    }
+
+    /**
+     * IS-13: the description and user tags of a resource ON THE DEVICE.
+     * `wanted` null resets them. Only what differs from the registry's view
+     * is sent (annotationNotes.ts); the new values come back through the
+     * registry like every other change.
+     */
+    async annotateNotes(id:string, wanted:WantedNotes | null): Promise<any> {
+        const conn = NmosRegistryConnector.instance;
+        if(!conn) throw new Error("NMOS connection not running.");
+        let kind:any = null, nmosId = "";
+        if(id.startsWith("node_")){ kind = "node"; nmosId = id.substring(5); }
+        else if(id.startsWith("nmos_")){ nmosId = id.substring(5); kind = conn.annotationKindOf(nmosId); }
+        if(!kind || !nmosId) throw new Error("Not an NMOS resource: " + id);
+        const resource = conn.annotationResource(kind, nmosId);
+        if(!resource) throw new Error("The registry does not list this " + kind + " any more.");
+        let body:any;
+        if(wanted === null){
+            body = buildNotesResetPatch(resource);
+        }else{
+            const built = buildNotesPatch(resource, wanted);
+            if(built.error) throw new Error(built.error);
+            body = built.patch;
+        }
+        if(Object.keys(body).length === 0) return { message: 200, data: { changed: false } };
+        await conn.annotateResource(kind, nmosId, body, wanted === null ? "reset the description and tags of " : "set the description and tags of ");
+        return { message: 200, data: { changed: true } };
     }
 
     changeAlias(id:string, alias:string){
@@ -1509,7 +1538,7 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
     private nodeLabelCache: { [devId:string]: string } = {};
     // Manufacturer and product of the device and its node (assetInfo.ts), kept
     // while the device is offline.
-    private assetCache: { [devId:string]: { device: AssetInfo | null, node: AssetInfo | null } } = {};
+    private assetCache: { [devId:string]: { device: AssetInfo | null, node: AssetInfo | null, notes: ResourceNotes | null, nodeNotes: ResourceNotes | null } } = {};
     // Same idea for the node ID: keeps devices grouped under their node on
     // the Details page even while they are offline.
     private nodeIdCache: { [devId:string]: string } = {};
@@ -1785,10 +1814,15 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
             d.nodeHidden = !!(nodeId && this.hiddenNodes[nodeId]);
             const nmosDev:any = info.nmosDevId ? this.nmosState?.devices?.[info.nmosDevId] : null;
             if(nmosDev){
-                this.assetCache[dev.id] = { device: assetInfo(nmosDev.tags, Bcp008Monitor.instance?.getAsset(info.nmosDevId) || null), node: assetInfo(this.nmosState.nodes?.[info.nodeId]?.tags) };
+                const nmosNode:any = this.nmosState.nodes?.[info.nodeId];
+                this.assetCache[dev.id] = { device: assetInfo(nmosDev.tags, Bcp008Monitor.instance?.getAsset(info.nmosDevId) || null), node: assetInfo(nmosNode?.tags),
+                                            notes: resourceNotes(nmosDev), nodeNotes: resourceNotes(nmosNode) };
             }
             d.asset     = this.assetCache[dev.id]?.device || null;
             d.nodeAsset = this.assetCache[dev.id]?.node || null;
+            // IS-13 description and tags, of the device and of its node.
+            d.notes     = this.assetCache[dev.id]?.notes || null;
+            d.nodeNotes = this.assetCache[dev.id]?.nodeNotes || null;
             d.annotatable = !!nodeId && annotatableNodes.has(nodeId);
             d.gmid       = gm.gmid;
             d.gmidLocked = gm.locked;
@@ -1848,6 +1882,7 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
                     }
                     let sf = s as CrosspointFlow;
                     sf.annotatable = !!(dev as CrosspointDevice).annotatable;
+                    sf.notes = nmosId ? resourceNotes(this.nmosState?.senders?.[nmosId]) : null;
                     sf.legs = legs;
                     sf.codec = codec;
                     sf.mxl = isMxl ? this.buildMxlFromNmos(nmosId) : null;
@@ -1971,6 +2006,7 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
                     // which is its sender's.
                     f.is07 = (connected && connected.is07) ? connected.is07 : null;
                     f.annotatable = !!(dev as CrosspointDevice).annotatable;
+                    f.notes = nmosId ? resourceNotes(this.nmosState?.receivers?.[nmosId]) : null;
                     // BCP-004-01 for MXL receivers — BCP-007-03 requires a
                     // Controller to evaluate them. RTP receivers keep the
                     // type + transport check for now.
@@ -2233,6 +2269,8 @@ export interface CrosspointFlow {
     // IS-13: the Node behind this flow offers the Annotation API, so the
     // label can be changed on the device itself.
     annotatable?:boolean,
+    // Its description and tags (annotationNotes.ts); null without any.
+    notes?:ResourceNotes | null,
     // IS-08, from the device's Channel Map. Sender: where its channels come
     // from, in runs. Receiver: which output channels its channels feed.
     channelSources?:ChannelMapSegment[],
@@ -2303,6 +2341,9 @@ export interface CrosspointDevice {
     // Manufacturer and product name (assetInfo.ts), of the device and its node.
     asset?:AssetInfo | null,
     nodeAsset?:AssetInfo | null,
+    // Description and tags (annotationNotes.ts), of the device and its node.
+    notes?:ResourceNotes | null,
+    nodeNotes?:ResourceNotes | null,
     // NMOS Node id backing this device (cached across offline transitions).
     // The Details page groups devices that share a node under one header.
     nodeId?:string,

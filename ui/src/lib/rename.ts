@@ -16,3 +16,20 @@ export function annotateName(id: string, label: string | null): Promise<any> {
         ServerConnector.addFeedback({ message: label === null ? "Name reset on the device (IS-13)" : "Name set on the device (IS-13)", level: "success" });
     });
 }
+
+/** IS-13: the description and user tags on the device itself, as they
+ *  should be; the server sends only what differs. Rejects with the
+ *  device's own words. */
+export function saveNotes(id: string, description: string, tags: Array<{ name: string, value: string }>): Promise<any> {
+    return ServerConnector.post("annotateNotes", { id, description, tags }).then((r: any)=>{
+        if(r?.data?.changed === false) return;
+        ServerConnector.addFeedback({ message: "Description and tags saved on the device (IS-13)", level: "success" });
+    });
+}
+
+/** IS-13: reset the description and every user tag on the device. */
+export function resetNotes(id: string): Promise<any> {
+    return ServerConnector.post("annotateNotes", { id, reset: true }).then(()=>{
+        ServerConnector.addFeedback({ message: "Description and tags reset on the device (IS-13)", level: "success" });
+    });
+}

@@ -129,6 +129,26 @@ $det-color-data:  theme('colors.blue.500');
         text-overflow: ellipsis;
     }
 
+    // IS-13 description and user tags, a line under the name (Notes.svelte).
+    // Indented to the name: head padding + chevron + gap, + dot + gap where
+    // the head has a status dot.
+    .det-notes {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 6px;
+        padding: 0 12px 6px 55px;
+        margin-top: -2px;
+        font-size: 0.8rem;
+        &.det-notes-in-group { padding-left: 38px; }
+        &.det-notes-node { padding-left: 49px; padding-bottom: 5px; }
+    }
+    .det-notes-desc {
+        font-style: italic;
+        color: theme('colors.base-content / 75%');
+        overflow-wrap: anywhere;
+    }
+
     // Small PTP clock icon — replaces the old "Locked to GMID …" text line.
     // Green = locked (to the accepted GM when one is configured), amber =
     // present but unlocked / wrong GM. Full GMID lives in the tooltip.

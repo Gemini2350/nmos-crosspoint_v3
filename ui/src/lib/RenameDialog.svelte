@@ -9,6 +9,9 @@
         // A device row of a single-device node reads "<Node> - <Device>", so
         // the dialog also takes the node's alias there.
         node?: { id: string, name: string, alias: string };
+        // IS-13 description and tags as the server computed them
+        // (annotationNotes.ts): { description, tags, fixed, … } or null.
+        notes?: any;
     };
 </script>
 
@@ -20,9 +23,11 @@
     //  - with IS-13, the label on the device itself ("annotate"), which every
     //    controller then gets through the registry. The server drops the
     //    local alias then, so the device's own name is the one shown.
+    // Below them, with IS-13, the description and user tags on the device
+    // ("annotateNotes"); without it they are only shown.
     import { tick } from "svelte";
     import { Icon, ComputerDesktop, ServerStack } from "svelte-hero-icons";
-    import { saveAlias as postAlias, annotateName } from "./rename";
+    import { saveAlias as postAlias, annotateName, saveNotes, resetNotes } from "./rename";
 
     let dialog: HTMLDialogElement;
     let input: HTMLInputElement;
@@ -31,6 +36,11 @@
     let nodeValue = "";
     let busy = false;
     let error = "";
+    // Description and user tags as typed; the manufacturer's tags only shown.
+    let desc = "";
+    let rows: Array<{ name: string, value: string }> = [];
+    let fixed: Array<{ name: string, value: string }> = [];
+    $: hasNotes = !!desc || rows.length > 0 || fixed.length > 0;
 
     const kindNames: { [k in RenameKind]: string } = { sender: "sender", receiver: "receiver", device: "device", node: "node" };
     $: hasAlias = !!t.alias && t.alias !== t.name;
@@ -39,6 +49,9 @@
         t = target;
         value = target.alias || target.name;
         nodeValue = target.node ? (target.node.alias || target.node.name) : "";
+        desc = target.notes?.description || "";
+        rows = (target.notes?.tags || []).map((x: any)=>({ name: x.name, value: x.value }));
+        fixed = target.notes?.fixed || [];
         busy = false;
         error = "";
         dialog.showModal();
@@ -77,6 +90,20 @@
     function enter(e: KeyboardEvent){
         if(e.key === "Enter"){ e.preventDefault(); saveAlias(); }
     }
+    function notes(reset: boolean){
+        error = "";
+        busy = true;
+        (reset ? resetNotes(t.id) : saveNotes(t.id, desc, rows)).then(()=>{
+            busy = false;
+            dialog.close();
+        }).catch((e: any)=>{
+            busy = false;
+            error = (e && e.message) ? e.message : "IS-13 annotation failed";
+        });
+    }
+    function notesEnter(e: KeyboardEvent){
+        if(e.key === "Enter"){ e.preventDefault(); notes(false); }
+    }
 </script>
 
 <!-- A click beside the box lands on the dialog itself and closes it; Esc
@@ -87,7 +114,7 @@
     <form method="dialog">
       <button class="btn btn-sm btn-circle btn-ghost rename-close" aria-label="Close">✕</button>
     </form>
-    <h3 class="rename-title">Rename {kindNames[t.kind]}</h3>
+    <h3 class="rename-title">Edit {kindNames[t.kind]}</h3>
 
     <dl class="rename-facts">
       <dt>NMOS name</dt><dd>{t.name || "—"}</dd>
@@ -129,6 +156,52 @@
         {/if}
       </section>
     </div>
+
+    {#if t.annotatable || hasNotes}
+      <section class="rename-way rename-notes" class:rename-way-off={!t.annotatable}>
+        <header><Icon src={ServerStack} size="16" /><b>Description and tags</b><span class="rename-badge">IS-13</span></header>
+        {#if t.annotatable}
+          <p>Stored on the device itself, every controller sees them.</p>
+          <label class="rename-field">
+            <span>Description</span>
+            <input bind:value={desc} on:keydown={notesEnter} type="text" class="input input-bordered input-sm w-full" />
+          </label>
+          <div class="rename-field">
+            <span>Tags</span>
+            {#if rows.length > 0}
+              <div class="rename-tags">
+                {#each rows as row, i}
+                  <input bind:value={row.name} on:keydown={notesEnter} type="text" class="input input-bordered input-sm" placeholder="Name" aria-label="Tag name" />
+                  <input bind:value={row.value} on:keydown={notesEnter} type="text" class="input input-bordered input-sm" placeholder="Value" aria-label="Tag value" />
+                  <button class="btn btn-sm btn-ghost btn-square" aria-label="Remove tag" on:click={()=>{ rows = rows.filter((_, j)=>j !== i); }}>✕</button>
+                {/each}
+              </div>
+            {/if}
+            <button class="btn btn-xs btn-ghost rename-add" on:click={()=>{ rows = [...rows, { name: "", value: "" }]; }}>+ Add tag</button>
+          </div>
+        {:else}
+          <p>This device does not offer IS-13 (NMOS Annotation), so its description and tags can only be read here.</p>
+          {#if desc}<p class="rename-desc">{desc}</p>{/if}
+          {#if rows.length > 0}
+            <div class="rename-chips">
+              {#each rows as row}<span class="notes-tag"><span class="notes-tag-k">{row.name}</span>{#if row.value}<span class="notes-tag-v">{row.value}</span>{/if}</span>{/each}
+            </div>
+          {/if}
+        {/if}
+        {#if fixed.length > 0}
+          <div class="rename-chips rename-fixed">
+            <span>Other tags, read-only here:</span>
+            {#each fixed as f}<span class="notes-tag notes-tag-ro"><span class="notes-tag-k">{f.name}</span><span class="notes-tag-v">{f.value}</span></span>{/each}
+          </div>
+        {/if}
+        {#if t.annotatable}
+          <div class="rename-buttons">
+            <button class="btn btn-sm btn-ghost" disabled={busy} on:click={()=>notes(true)}>Reset</button>
+            <button class="btn btn-sm btn-primary" disabled={busy} on:click={()=>notes(false)}>{busy ? "Saving…" : "Save to device"}</button>
+          </div>
+        {/if}
+      </section>
+    {/if}
 
     {#if error}<p class="rename-error" role="alert">{error}</p>{/if}
   </div>

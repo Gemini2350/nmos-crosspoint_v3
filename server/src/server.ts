@@ -1466,6 +1466,20 @@ server.addRoute("POST", "annotate","global", (client: WebsocketClient, query:str
     });
 });
 
+// IS-13: description and user tags on the device itself. `reset` true
+// resets them; otherwise { description, tags: [{ name, value }] } is what
+// they should be, and only what differs is sent.
+server.addRoute("POST", "annotateNotes","global", (client: WebsocketClient, query:string[], postData: any) => {
+    return new Promise((resolve, reject) => {
+        const wanted = postData?.reset === true ? null
+            : { description: "" + (postData?.description ?? ""), tags: Array.isArray(postData?.tags) ? postData.tags : [] };
+        crosspoint
+            .annotateNotes("" + (postData?.id || ""), wanted)
+            .then((m) => resolve(m))
+            .catch((e:any) => reject({ message: e?.message || "IS-13 annotation failed" }));
+    });
+});
+
 server.addRoute("POST", "enableFlow","global", (client: WebsocketClient, query:string[], postData: any) => {
     return new Promise((resolve, reject) => {
         crosspoint

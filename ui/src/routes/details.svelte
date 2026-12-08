@@ -22,6 +22,7 @@
     import { switchFlow } from "../lib/activation";
     import { legacyCopy, downloadText, fileSafe } from "../lib/clipboard";
     import ChannelMapDialog from "../lib/ChannelMapDialog.svelte";
+    import Notes from "../lib/Notes.svelte";
 
 
     // IS-07 (Event & Tally) travels over WebSocket or MQTT: no transport file.
@@ -118,6 +119,8 @@
       mxl:{ domainId:string, flowId:string } | null;
       // IS-08: where its channels come from, in runs (server-computed).
       channelSources:any[];
+      // IS-13 description and tags (server: annotationNotes.ts), or null.
+      notes:any;
     }
     interface ReceiverRow {
       id:string;
@@ -144,6 +147,8 @@
       mxl:{ domainId:string, flowId:string } | null;
       // IS-08: which output channels its channels feed (server-computed).
       channelTargets:any[];
+      // IS-13 description and tags (server: annotationNotes.ts), or null.
+      notes:any;
     }
     interface DeviceRow {
       id:string;
@@ -171,6 +176,8 @@
       hidden:boolean;      // the whole device is left out of the Crosspoint matrix
       asset:any;           // manufacturer and product name (server: assetInfo.ts): { text, tooltip }
       nodeAsset:any;       // the same of its node
+      notes:any;           // IS-13 description and tags (server: annotationNotes.ts), or null
+      nodeNotes:any;       // the same of its node
       nodeHidden:boolean;  // ... or its whole node is
       // PTP Grand-Master ID the node clock is locked to (or "" if none / not PTP).
       gmid:string;
@@ -321,13 +328,14 @@
             transport: s.capabilities?.transport || "",
             mxl: s.capabilities?.transport === "mxl" ? (s.mxl || { domainId:"", flowId:"" }) : null,
             is07: s.is07 || null,
-            channelSources: Array.isArray(s.channelSources) ? s.channelSources : []
+            channelSources: Array.isArray(s.channelSources) ? s.channelSources : [],
+            notes: s.notes || null
           };
 
           if(searchTokens.length > 0){
-            if(!tokenSearch({alias:row.alias, name:row.name}, searchTokens, ["alias","name"]) &&
-               !tokenSearch({alias:deviceAlias, name:dev.name||""}, searchTokens, ["alias","name"]) &&
-               !tokenSearch({alias:nodeLabel, name:nodeLabel}, searchTokens, ["alias","name"])){
+            if(!tokenSearch({alias:row.alias, name:row.name, notes:row.notes?.text || ""}, searchTokens, ["alias","name","notes"]) &&
+               !tokenSearch({alias:deviceAlias, name:dev.name||"", notes:dev.notes?.text || ""}, searchTokens, ["alias","name","notes"]) &&
+               !tokenSearch({alias:nodeLabel, name:nodeLabel, notes:dev.nodeNotes?.text || ""}, searchTokens, ["alias","name","notes"])){
               return;
             }
           }
@@ -371,13 +379,14 @@
             isMxl: r.capabilities?.transport === "mxl",
             is07: r.is07 || null,
             mxl: r.mxl || null,
-            channelTargets: Array.isArray(r.channelTargets) ? r.channelTargets : []
+            channelTargets: Array.isArray(r.channelTargets) ? r.channelTargets : [],
+            notes: r.notes || null
           };
 
           if(searchTokens.length > 0){
-            if(!tokenSearch({alias:row.alias, name:row.name}, searchTokens, ["alias","name"]) &&
-               !tokenSearch({alias:deviceAlias, name:dev.name||""}, searchTokens, ["alias","name"]) &&
-               !tokenSearch({alias:nodeLabel, name:nodeLabel}, searchTokens, ["alias","name"])){
+            if(!tokenSearch({alias:row.alias, name:row.name, notes:row.notes?.text || ""}, searchTokens, ["alias","name","notes"]) &&
+               !tokenSearch({alias:deviceAlias, name:dev.name||"", notes:dev.notes?.text || ""}, searchTokens, ["alias","name","notes"]) &&
+               !tokenSearch({alias:nodeLabel, name:nodeLabel, notes:dev.nodeNotes?.text || ""}, searchTokens, ["alias","name","notes"])){
               return;
             }
           }
@@ -418,6 +427,8 @@
           nodeHidden: !!dev.nodeHidden,
           asset: dev.asset || null,
           nodeAsset: dev.nodeAsset || null,
+          notes: dev.notes || null,
+          nodeNotes: dev.nodeNotes || null,
           gmid: dev.gmid || "",
           gmidLocked: !!dev.gmidLocked,
           deviceUrl: dev.deviceUrl || "",
@@ -901,8 +912,13 @@
       return false;
     }
     function openLabelEditor(id:string, kind:"sender"|"receiver"|"device"|"node", name:string, alias:string,
-                             node:{ id:string, name:string, alias:string }|undefined = undefined){
-      renameDialog.open({ id, kind, name, alias, annotatable: annotatableId(id), node });
+                             node:{ id:string, name:string, alias:string }|undefined = undefined, notes:any = null){
+      renameDialog.open({ id, kind, name, alias, annotatable: annotatableId(id), node, notes });
+    }
+    // The name's hover text: the NMOS name when an alias hides it, then the
+    // IS-13 description and tags, one per line (both server-computed).
+    function nameTip(name:string, alias:string, notes:any):string{
+      return [name !== alias ? name : "", notes?.text || ""].filter((x)=>x).join("\n");
     }
     // A device that is alone in its node has no node header to rename the
     // node from: its card reads "<Node> - <Device>" and the dialog has both.
@@ -1129,9 +1145,9 @@
           <span class="det-node-name"
                 use:OverlayMenuService.tooltip
                 data-tooltip="NMOS Node with {grp.devices.length} devices — click to {nodeOpen ? "collapse" : "expand"}">{grp.label}</span>
-          <button on:click|stopPropagation={()=>openLabelEditor("node_" + grp.key, "node", nodeDev.nodeLabelRaw, nodeDev.nodeAlias || nodeDev.nodeLabelRaw)}
+          <button on:click|stopPropagation={()=>openLabelEditor("node_" + grp.key, "node", nodeDev.nodeLabelRaw, nodeDev.nodeAlias || nodeDev.nodeLabelRaw, undefined, nodeDev.nodeNotes)}
                   class="det-icon-btn det-hover"
-                  use:OverlayMenuService.tooltip data-tooltip="Rename node">
+                  use:OverlayMenuService.tooltip data-tooltip="Edit name, description and tags">
             <Icon src={Pencil}></Icon>
           </button>
           {#if nodeDev.nodeAsset}
@@ -1164,6 +1180,9 @@
           <span class="det-device-counts det-slot">{grp.devices.length} Devices</span>
           <span class="det-device-counts"><span class="det-count">{grp.tx} TX</span> · <span class="det-count">{grp.rx} RX</span></span>
         </div>
+        {#if nodeDev.nodeNotes && (nodeDev.nodeNotes.shown || nodeDev.nodeNotes.tags.length > 0)}
+          <Notes notes={nodeDev.nodeNotes} cls="det-notes-node" />
+        {/if}
       {/if}
       {#if nodeOpen}
       {#each grp.devices as dev (dev.id)}
@@ -1187,8 +1206,8 @@
                     }"></span>
             {/if}
             <span class="det-card-title" use:OverlayMenuService.tooltip data-tooltip="{dev.tooltip}">{grp.grouped ? dev.shortLabel : dev.label}</span>
-            <button on:click|stopPropagation={()=>openLabelEditor(dev.id, "device", dev.name, dev.alias, nodeOfCard(dev, grp.grouped))} class="det-icon-btn det-hover"
-                    use:OverlayMenuService.tooltip data-tooltip="Rename">
+            <button on:click|stopPropagation={()=>openLabelEditor(dev.id, "device", dev.name, dev.alias, nodeOfCard(dev, grp.grouped), dev.notes)} class="det-icon-btn det-hover"
+                    use:OverlayMenuService.tooltip data-tooltip="Edit name, description and tags">
               <Icon src={Pencil}></Icon>
             </button>
             {#if cardAsset(dev, grp.grouped)}
@@ -1246,6 +1265,9 @@
             </span>
             <span class="det-device-counts"><span class="det-count">{dev.senders.length} TX</span> · <span class="det-count">{dev.receivers.length} RX</span></span>
           </div>
+          {#if dev.notes && (dev.notes.shown || dev.notes.tags.length > 0)}
+            <Notes notes={dev.notes} cls={grp.grouped ? "det-notes-in-group" : ""} />
+          {/if}
 
           {#if isExpanded}
 
@@ -1277,13 +1299,13 @@
                                 use:OverlayMenuService.tooltip
                                 data-tooltip="Sender no longer present in the NMOS registry"></span>
                         {/if}
-                        {#if flow.name === flow.alias}
-                          <span class="det-flow-name-text">{flow.alias}</span>
+                        {#if nameTip(flow.name, flow.alias, flow.notes)}
+                          <span class="det-flow-name-text" use:OverlayMenuService.tooltip data-tooltip={nameTip(flow.name, flow.alias, flow.notes)}>{flow.alias}</span>
                         {:else}
-                          <span class="det-flow-name-text" use:OverlayMenuService.tooltip data-tooltip="{flow.name}">{flow.alias}</span>
+                          <span class="det-flow-name-text">{flow.alias}</span>
                         {/if}
-                        <button on:click={()=>openLabelEditor(flow.id, "sender", flow.name, flow.alias)} class="det-icon-btn det-hover"
-                                use:OverlayMenuService.tooltip data-tooltip="Rename">
+                        <button on:click={()=>openLabelEditor(flow.id, "sender", flow.name, flow.alias, undefined, flow.notes)} class="det-icon-btn det-hover"
+                                use:OverlayMenuService.tooltip data-tooltip="Edit name, description and tags">
                           <Icon src={Pencil}></Icon>
                         </button>
                         {#if flow.channelSources.length > 0}
@@ -1462,13 +1484,13 @@
                                 use:OverlayMenuService.tooltip
                                 data-tooltip="Receiver no longer present in the NMOS registry"></span>
                         {/if}
-                        {#if recv.name === recv.alias}
-                          <span class="det-flow-name-text">{recv.alias}</span>
+                        {#if nameTip(recv.name, recv.alias, recv.notes)}
+                          <span class="det-flow-name-text" use:OverlayMenuService.tooltip data-tooltip={nameTip(recv.name, recv.alias, recv.notes)}>{recv.alias}</span>
                         {:else}
-                          <span class="det-flow-name-text" use:OverlayMenuService.tooltip data-tooltip="{recv.name}">{recv.alias}</span>
+                          <span class="det-flow-name-text">{recv.alias}</span>
                         {/if}
-                        <button on:click={()=>openLabelEditor(recv.id, "receiver", recv.name, recv.alias)} class="det-icon-btn det-hover"
-                                use:OverlayMenuService.tooltip data-tooltip="Rename">
+                        <button on:click={()=>openLabelEditor(recv.id, "receiver", recv.name, recv.alias, undefined, recv.notes)} class="det-icon-btn det-hover"
+                                use:OverlayMenuService.tooltip data-tooltip="Edit name, description and tags">
                           <Icon src={Pencil}></Icon>
                         </button>
                         {#if recv.channelTargets.length > 0}

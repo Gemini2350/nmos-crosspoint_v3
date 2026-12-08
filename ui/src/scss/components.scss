@@ -212,7 +212,49 @@ label svg { width:20px;}
         font-size: 0.85rem;
         color: theme('colors.error');
     }
+    // IS-13 description and tags, a third box under the two ways.
+    .rename-notes {
+        margin-top: 10px;
+        gap: 8px;
+        p { flex: none; }
+        .rename-field { margin-bottom: 0; }
+        .rename-desc { font-style: italic; color: theme('colors.base-content'); overflow-wrap: anywhere; }
+    }
+    .rename-tags {
+        display: grid;
+        grid-template-columns: 1fr 1fr auto;
+        gap: 6px;
+        align-items: center;
+    }
+    .rename-add { align-self: flex-start; }
+    .rename-chips {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+    }
+    .rename-fixed {
+        font-size: 0.75rem;
+        color: theme('colors.base-content / 60%');
+    }
 }
+
+// An IS-13 tag: its name, then its value (Details line, Edit window).
+.notes-tag {
+    display: inline-flex;
+    align-items: stretch;
+    border: 1px solid theme('colors.base-content / 18%');
+    border-radius: 5px;
+    font-size: 0.72rem;
+    line-height: 1.5;
+    overflow: hidden;
+    white-space: nowrap;
+    color: theme('colors.base-content');
+    .notes-tag-k { padding: 0 5px; color: theme('colors.base-content / 60%'); background-color: theme('colors.base-300'); }
+    .notes-tag-v { padding: 0 6px; font-weight: 600; }
+    &.notes-tag-ro { opacity: 0.75; border-style: dashed; }
+}
+html[data-theme="light"] .notes-tag .notes-tag-k { background-color: theme('colors.base-200'); }
 
 // HelpTip: the "?" beside a heading and the bubble it opens. Fixed
 // positioning, so a scrolling or clipping container never cuts it off.

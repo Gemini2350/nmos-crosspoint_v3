@@ -2461,6 +2461,22 @@ export class NmosRegistryConnector {
      * crosspoint does not write the label into its own state.
      */
     public async annotateLabel(kind:AnnotationKind, id:string, label:string|null): Promise<void> {
+        await this.annotateResource(kind, id, buildLabelPatch(label), label === null ? "reset the label of " : "set the label of ");
+    }
+
+    /** The IS-04 resource behind an annotation kind and id, as the registry has it. */
+    public annotationResource(kind:AnnotationKind, id:string): any {
+        const st:any = this.nmosState;
+        if(kind === "node") return st.nodes?.[id] || null;
+        return st[kind + "s"]?.[id] || null;
+    }
+
+    /**
+     * IS-13: one PATCH to a resource's Annotation API endpoint, the body as
+     * built by annotation.ts / annotationNotes.ts. `what` names it in the
+     * log ("set the label of "). Rejects with the device's own words.
+     */
+    public async annotateResource(kind:AnnotationKind, id:string, body:any, what:string): Promise<void> {
         const st:any = this.nmosState;
         let nodeId = "";
         if(kind === "node"){ nodeId = id; }
@@ -2471,14 +2487,13 @@ export class NmosRegistryConnector {
         }
         const bases = annotationHrefs(st.nodes?.[nodeId]);
         if(bases.length == 0){ throw new Error("This device does not offer IS-13 annotation."); }
-        const body = buildLabelPatch(label);
         let href = "";
         try{
             const r:any = await this.viaDevice("IS-13", nodeId, bases, (base)=>{
                 href = base + annotationPath(kind, id);
                 return axios.patch(href, body, deviceRequest(10000));
             });
-            SyncLog.log("success", "annotation", "IS-13 " + (label === null ? "reset the label of " : "set the label of ") + kind + " " + id,
+            SyncLog.log("success", "annotation", "IS-13 " + what + kind + " " + id,
                 { href, data: body, status: r?.status, response: r?.data });
         }catch(e:any){
             const fallback = allUnreachable(e) ? "IS-13 Annotation API unreachable (" + (e.tried || []).join(", ") + ")"
