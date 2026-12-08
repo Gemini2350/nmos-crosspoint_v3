@@ -129,24 +129,8 @@ $det-color-data:  theme('colors.blue.500');
         text-overflow: ellipsis;
     }
 
-    // IS-13 user tags: a small mark beside the name with their number; the
-    // tags themselves show on hover (TagPill.svelte).
-    .det-tags {
-        display: inline-flex;
-        align-items: center;
-        gap: 3px;
-        flex: 0 0 auto;
-        padding: 0 6px 0 5px;
-        border-radius: 8px;
-        font-size: 0.7rem;
-        font-weight: 600;
-        line-height: 1.35rem;
-        color: theme('colors.base-content / 55%');
-        border: 1px solid theme('colors.base-content / 18%');
-        cursor: default;
-        svg { width: 12px; height: 12px; }
-        &:hover { color: theme('colors.base-content / 90%'); border-color: theme('colors.base-content / 40%'); }
-    }
+    // The one search field: wide enough for its placeholder.
+    .det-search { width: 380px; max-width: 40vw; }
 
     // Group by a tag: the choice in the filter bar, and the head of a group
     // (det-node-head, with the tag's name in small capitals before the value).
@@ -171,28 +155,6 @@ $det-color-data:  theme('colors.blue.500');
     }
     .det-tag-head-none { font-style: italic; opacity: 0.7; }
 
-    // IS-13 description, a line under the name (Notes.svelte).
-    // Indented to the name: head padding + chevron + gap, + dot + gap where
-    // the head has a status dot.
-    .det-notes {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 4px 6px;
-        padding: 0 12px 6px 55px;
-        margin-top: -2px;
-        font-size: 0.8rem;
-        &.det-notes-in-group { padding-left: 38px; }
-        // In a tag group the card is nested and still has its status dot.
-        &.det-notes-in-tag { padding-left: 55px; }
-        &.det-notes-node { padding-left: 49px; padding-bottom: 5px; }
-    }
-    .det-notes-desc {
-        font-style: italic;
-        color: theme('colors.base-content / 75%');
-        overflow-wrap: anywhere;
-    }
-
     // Small PTP clock icon — replaces the old "Locked to GMID …" text line.
     // Green = locked (to the accepted GM when one is configured), amber =
     // present but unlocked / wrong GM. Full GMID lives in the tooltip.
@@ -206,38 +168,8 @@ $det-color-data:  theme('colors.blue.500');
 
     .det-head-spacer { flex: 1; }
 
-    .det-device-counts {
-        color: theme('colors.slate.400');
-        font-size: 0.78rem;
-        font-family: 'Roboto Mono', monospace;
-        white-space: nowrap;
-    }
-
-    // The right end of every heading, node or device, is the same columns:
-    // ↑ sending, ↓ receiving, Sorting (a node: how many devices), TX, RX.
-    .det-card-head .det-slot, .det-node-head .det-slot { flex: 0 0 74px; justify-content: flex-end; text-align: right; }
-    .det-count { display: inline-block; min-width: 3.6em; text-align: right; }
-
-    // Total bandwidth (lib/Bandwidth.svelte): ↑ sending, ↓ receiving, per
-    // leg, left of the counts; a little brighter than them.
-    .det-bw {
-        display: inline-flex;
-        align-items: center;
-        flex: 0 0 auto;
-        gap: 20px;
-        margin-right: 6px;
-        font-family: 'Roboto Mono', monospace;
-        font-size: 0.78rem;
-        white-space: nowrap;
-        color: theme('colors.base-content / 88%');
-    }
-    .det-bw-item { display: inline-flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 148px; }
-    @media (max-width: 1050px) {
-        .det-bw { gap: 12px; }
-        .det-bw-item { min-width: 0; }
-        .det-bw-empty { display: none; }
-    }
-    .det-bw-arrow { opacity: 0.55; }
+    // The Sorting field at the right end of a device heading.
+    .det-card-head .det-slot { flex: 0 0 74px; justify-content: flex-end; text-align: right; }
 
     // Sorting number. The field reads "Sorting"; the number shows on hover
     // and while editing. Theme colours only, so it reads in both designs.

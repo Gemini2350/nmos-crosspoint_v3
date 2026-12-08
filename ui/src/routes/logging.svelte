@@ -6,7 +6,7 @@
 
     import JsonTree from 'svelte-json-tree';
     import ScrollArea from "../lib/ScrollArea.svelte";
-    import { ChevronRight, Icon, MagnifyingGlass, RectangleGroup } from "svelte-hero-icons";
+    import { ChevronRight, Icon, MagnifyingGlass } from "svelte-hero-icons";
     import PrettyJson from "../lib/PrettyJson.svelte";
     import { getSearchTokens, tokenSearch } from "../lib/functions";
     import OverlayMenuService from "../lib/OverlayMenu/OverlayMenuService";
@@ -30,7 +30,7 @@
     // any persisted copy must be discarded or the Warning toggle stays dead.
     let filter = {
         version:"346722",
-        searchTopic:"",
+        // One search over topic and text (up to 4.98 a field each).
         search:"",
         severity:{
             error:true,
@@ -121,6 +121,12 @@
           let tempFilter = JSON.parse(f);
           if(tempFilter.version == filter.version){
             filter = tempFilter;
+            // The topic field is gone; a term left in it would filter
+            // without being seen.
+            if("searchTopic" in filter){
+              delete (filter as any).searchTopic;
+              saveFilter();
+            }
           }else{
             console.log("Resetting detail filter localstorage.");
           }
@@ -199,15 +205,7 @@
 
                 if(filter.search != ""){
                   let searchTokens = getSearchTokens(filter.search);
-                  let cipFound = tokenSearch(log, searchTokens,["text"] );
-                  if(!cipFound){
-                    return;
-                  }
-                }
-
-                if(filter.searchTopic != ""){
-                  let searchTokens = getSearchTokens(filter.searchTopic);
-                  let cipFound = tokenSearch(log, searchTokens,["topic"] );
+                  let cipFound = tokenSearch(log, searchTokens,["topic","text"] );
                   if(!cipFound){
                     return;
                   }
@@ -298,14 +296,8 @@
       </li>
       <li>
         <label class="input input-ghost flex gap-2">
-          <input bind:value={filter.search} on:input={()=>changeFilter()} type="text" class="grow" placeholder="Search" />
+          <input bind:value={filter.search} on:input={()=>changeFilter()} type="text" class="grow" placeholder="Search topic and text" />
           <Icon src={MagnifyingGlass}></Icon>
-        </label>
-      </li>
-      <li>
-        <label class="input input-ghost flex gap-2">
-          <input bind:value={filter.searchTopic} on:input={()=>changeFilter()} type="text" class="grow" placeholder="Search Topic" />
-          <Icon src={RectangleGroup}></Icon>
         </label>
       </li>
       <li>

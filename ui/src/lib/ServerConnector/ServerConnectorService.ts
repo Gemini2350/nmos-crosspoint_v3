@@ -262,7 +262,7 @@ class _ServerConnector {
 
     private resendSync(){
       for(let s in this.syncList){
-        this.subscribeSync(this.syncList[s].channel, this.syncList[s].id);
+        this.subscribeSync(this.syncList[s].channel, this.syncList[s].objectId);
       }
     }
 
@@ -310,56 +310,73 @@ class _ServerConnector {
       }
     
       private connect() {
-        this.ws = new WebSocket(this.wsUrl);
-        this.ws.onopen = (event) => {
-
-
-
+        // One socket at a time. The start timer, a tab becoming visible and
+        // the network coming back can each ask for a connection, and a tab
+        // opened in the background holds the start timer back until it is
+        // shown — then both asked at once. The second socket orphaned the
+        // first: its onopen sent on the new one while that was still
+        // connecting (InvalidStateError) and it stayed open on the server
+        // for as long as the page lived.
+        if (this.ws && (this.ws.readyState === WebSocket.CONNECTING || this.ws.readyState === WebSocket.OPEN)) {
+          return;
+        }
+        if (this.reconnectTimeout) {
+          clearTimeout(this.reconnectTimeout);
+          this.reconnectTimeout = null;
+        }
+        clearInterval(this.pingInterval);
+        const ws = new WebSocket(this.wsUrl);
+        this.ws = ws;
+        // A socket that has been replaced (closed, its close event still
+        // on the way) must not touch the state of the one that replaced it.
+        const current = () => this.ws === ws;
+        ws.onopen = (event) => {
+          if (!current()) return;
           this.pingLastTime = Date.now();
           this.pingPendingSince = this.pingLastTime;
-          if (this.ws) {
-            this.ws.send('ping');
+          ws.send('ping');
 
-            this.connected = true;
+          this.connected = true;
           this.connectionState.next("connected");
 
-            this.reconnectTime = 1;
-            this.authDone = false;
-            // A single sign-on session may have ended while the socket was
-            // down; the server says so again if not.
-            if(this.oidcSession) this.user = "__noAuth";
-            this.oidcSession = false;
-            setTimeout(() => {
-              // A subscription sent before the connection is authenticated is
-              // answered with permissionDenied — the server has no way to know
-              // yet who is asking. On a reconnect of a logged-in session that
-              // race produced a "Permission denied for Sync: crosspoint" toast
-              // even though the very next resendSync() after 'auth' succeeded.
-              // With credentials in hand we wait for 'auth'; without them the
-              // connection stays anonymous and there is nothing to wait for.
-              if (this.pass != "") {
-                // Safety net: if that authentication never completes (server
-                // without users, changed password, ...) subscribe anyway after
-                // a moment and let the server decide — better a denial we can
-                // report than a client that quietly stops asking.
-                setTimeout(() => {
-                  if (this.authDone || !this.connected) return;
-                  for (let key of Object.keys(this.syncList)) {
-                    this.subscribeSync(this.syncList[key].channel, this.syncList[key].objectId);
-                  }
-                }, 3000);
-                return;
-              }
-              for (let key of Object.keys(this.syncList)) {
-                this.subscribeSync(
-                  this.syncList[key].channel,
-                  this.syncList[key].objectId
-                );
-              }
-            }, 1);
-          }
+          this.reconnectTime = 1;
+          this.authDone = false;
+          // A single sign-on session may have ended while the socket was
+          // down; the server says so again if not.
+          if(this.oidcSession) this.user = "__noAuth";
+          this.oidcSession = false;
+          setTimeout(() => {
+            if (!current()) return;
+            // A subscription sent before the connection is authenticated is
+            // answered with permissionDenied — the server has no way to know
+            // yet who is asking. On a reconnect of a logged-in session that
+            // race produced a "Permission denied for Sync: crosspoint" toast
+            // even though the very next resendSync() after 'auth' succeeded.
+            // With credentials in hand we wait for 'auth'; without them the
+            // connection stays anonymous and there is nothing to wait for.
+            if (this.pass != "") {
+              // Safety net: if that authentication never completes (server
+              // without users, changed password, ...) subscribe anyway after
+              // a moment and let the server decide — better a denial we can
+              // report than a client that quietly stops asking.
+              setTimeout(() => {
+                if (!current() || this.authDone || !this.connected) return;
+                for (let key of Object.keys(this.syncList)) {
+                  this.subscribeSync(this.syncList[key].channel, this.syncList[key].objectId);
+                }
+              }, 3000);
+              return;
+            }
+            for (let key of Object.keys(this.syncList)) {
+              this.subscribeSync(
+                this.syncList[key].channel,
+                this.syncList[key].objectId
+              );
+            }
+          }, 1);
         };
-        this.ws.onclose = (event) => {
+        ws.onclose = (event) => {
+          if (!current()) return;
 
           console.error(event)
 
@@ -377,9 +394,10 @@ class _ServerConnector {
             this.connect();
           }, this.reconnectTime * 1000);
         };
-        this.ws.onerror = (event) => {};
+        ws.onerror = (event) => {};
 
-        this.ws.onmessage = (event) => {
+        ws.onmessage = (event) => {
+          if (!current()) return;
           if (typeof event.data == 'string' && event.data.startsWith('pong')) {
             this.pingRoundtrip = Date.now() - this.pingLastTime;
             this.pingPendingSince = 0;
@@ -388,20 +406,20 @@ class _ServerConnector {
           }
         };
         this.pingInterval = setInterval(() => {
-          if (!this.ws) return;
+          if (!current()) return;
           // If a previous ping never got answered within pingTimeoutMs we
           // assume the connection is dead — force-close so onclose fires
           // and the standard reconnect/backoff path takes over.
           if (this.pingPendingSince > 0 && (Date.now() - this.pingPendingSince) > this.pingTimeoutMs) {
-            try { this.ws.close(); } catch (e) {}
+            try { ws.close(); } catch (e) {}
             return;
           }
-          if (this.ws.readyState === WebSocket.OPEN) {
+          if (ws.readyState === WebSocket.OPEN) {
             this.pingLastTime = Date.now();
             if (this.pingPendingSince === 0) {
               this.pingPendingSince = this.pingLastTime;
             }
-            this.ws.send('ping');
+            ws.send('ping');
           }
         }, this.pingIntervalMs);
       }

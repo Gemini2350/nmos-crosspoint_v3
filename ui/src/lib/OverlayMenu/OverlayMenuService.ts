@@ -57,6 +57,10 @@ class _OverlayMenuService {
             }
         }catch(e){}
 
+        // Whether the tooltip on screen is this element's. An element taken
+        // away under the pointer (a filter, a page change) gets no mouseout,
+        // and its tooltip stayed up until the next one replaced it.
+        let shown = false;
         element.addEventListener("mouseover", (event:any) => {
             let text:string = element.getAttribute("data-tooltip");
             // Empty tooltip = nothing to show. Allows templates to bind the
@@ -97,6 +101,7 @@ class _OverlayMenuService {
                 my = 0;  
             }
 
+            shown = true;
             this.tooltipObservable.next({
                     active:true,
                     uipos:{
@@ -107,13 +112,16 @@ class _OverlayMenuService {
                     text:text
             })
         })
-        element.addEventListener("mouseout", (ev:any) => {
+        const hide = () => {
+            shown = false;
             this.tooltipObservable.next({
                 active:false,
                 uipos:{y:0,x:0},
                 text:""
-        })
-        })
+            })
+        };
+        element.addEventListener("mouseout", hide);
+        return { destroy: () => { if (shown) hide(); } };
     }
 
 };

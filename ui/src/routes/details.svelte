@@ -3,7 +3,7 @@
     import type { Subject } from "rxjs";
     import { onDestroy, onMount } from "svelte";
 
-    import { Icon, MagnifyingGlass, RectangleGroup, Pencil, ChevronRight,
+    import { Icon, MagnifyingGlass, Pencil, ChevronRight,
        VideoCamera, Microphone, DocumentText,
        CodeBracketSquare, ArrowTopRightOnSquare,
        Clock, ChevronDoubleDown, ChevronDoubleUp, ArrowsRightLeft, Eye, EyeSlash, Tag
@@ -12,7 +12,6 @@
     import ScrollArea from "../lib/ScrollArea.svelte";
     import { getSearchTokens, tokenSearch } from "../lib/functions";
     import OverlayMenuService from "../lib/OverlayMenu/OverlayMenuService";
-    import Bandwidth from "../lib/Bandwidth.svelte";
     import { bitrateTip } from "../lib/bitrate";
     import EventValue from "../lib/EventValue.svelte";
     import AudioMonitorPlayer from "../lib/AudioMonitor/AudioMonitorPlayer.svelte";
@@ -22,8 +21,6 @@
     import { switchFlow } from "../lib/activation";
     import { legacyCopy, downloadText, fileSafe } from "../lib/clipboard";
     import ChannelMapDialog from "../lib/ChannelMapDialog.svelte";
-    import TagPill from "../lib/TagPill.svelte";
-    import Notes from "../lib/Notes.svelte";
 
 
     // IS-07 (Event & Tally) travels over WebSocket or MQTT: no transport file.
@@ -67,9 +64,9 @@
       // nodeId). Guarded after the localStorage load because older saved
       // filters of the same version don't have the field yet.
       collapsedNodes: [],
+      // One search over names, description, tags, maker, format / codec and
+      // addresses (up to 4.98 three fields: names, codec / format, IP).
       search:"",
-      searchFormat:"",
-      searchIp:"",
       // "" = devices under their NMOS node; a tag key ("user:Raum",
       // "asset:manufacturer") = devices grouped by that tag's value.
       groupBy:""
@@ -271,14 +268,29 @@
       return v.toFixed(1) + " Mbit/s";
     }
 
+    // A flow matches when every &&-part of one ||-alternative is found in
+    // one of its fields or those of its device and node.
+    function matchesSearch(row:any, deviceFields:any, tokens:string[][]){
+      const ip = row.legs.map((l:any)=>l.dstIp+" "+l.srcIp).join(" ") + (row.mxl ? " " + row.mxl.flowId + " " + row.mxl.domainId : "") + (row.is07 ? " " + row.is07.host : "");
+      const fields:any = { ...deviceFields, alias: row.alias, name: row.name, notes: row.notes?.text || "", format: row.format, codec: row.codec, ip };
+      return tokenSearch(fields, tokens, Object.keys(fields));
+    }
+
+    // The heads stay one line: description, counts, bandwidth and tags
+    // show on hover of the name. Each piece is the server's
+    // (annotationNotes.ts, bandwidth.ts); this only puts them in lines.
+    function headTip(first:string, notes:any, tx:number, rx:number, bw:any, devices = -1, hint = ""){
+      const rate = [bw?.tx?.label ? "↑ " + bw.tx.label : "", bw?.rx?.label ? "↓ " + bw.rx.label : ""].filter(x => x).join("  ");
+      const counts = [devices >= 0 ? devices + (devices === 1 ? " device" : " devices") : "", tx + " TX", rx + " RX", rate].filter(x => x).join(" · ");
+      return [first, notes?.shown || "", counts, notes?.tagText || "", hint].filter(x => x).join("\n");
+    }
+
     function rebuild(){
       let newList:DeviceRow[] = [];
 
       let cpDevices:any[] = (sourceState && Array.isArray(sourceState.devices)) ? sourceState.devices : [];
 
       let searchTokens = filter.search ? getSearchTokens(filter.search) : [];
-      let formatTokens = filter.searchFormat ? getSearchTokens(filter.searchFormat) : [];
-      let ipTokens = filter.searchIp ? getSearchTokens(filter.searchIp) : [];
 
       cpDevices.forEach((dev:any)=>{
         let flowTypeList = ["video","audio","data","audiochannel","mqtt","websocket","unknown"];
@@ -308,6 +320,13 @@
         let deviceAlias = dev.alias || dev.name || "";
         let combinedLabel = dev.displayLabel || deviceAlias;
         let tooltipStr = dev.displayTooltip || combinedLabel;
+        // What the search finds a flow by besides its own fields: its
+        // device and node — names, description and tags, maker and product.
+        const deviceFields:any = {
+          deviceAlias, deviceName: dev.name || "", deviceNotes: dev.notes?.text || "",
+          deviceAsset: dev.asset?.text || "", deviceTags: (Array.isArray(dev.groupTags) ? dev.groupTags : []).map((t:any) => t?.value || "").join(" "),
+          nodeLabel, nodeNotes: dev.nodeNotes?.text || "", nodeAsset: dev.nodeAsset?.text || ""
+        };
 
 
         // Build sender rows
@@ -338,23 +357,8 @@
             notes: s.notes || null
           };
 
-          if(searchTokens.length > 0){
-            if(!tokenSearch({alias:row.alias, name:row.name, notes:row.notes?.text || ""}, searchTokens, ["alias","name","notes"]) &&
-               !tokenSearch({alias:deviceAlias, name:dev.name||"", notes:dev.notes?.text || ""}, searchTokens, ["alias","name","notes"]) &&
-               !tokenSearch({alias:nodeLabel, name:nodeLabel, notes:dev.nodeNotes?.text || ""}, searchTokens, ["alias","name","notes"])){
-              return;
-            }
-          }
-          if(formatTokens.length > 0){
-            if(!tokenSearch({format:row.format, codec:row.codec}, formatTokens, ["format","codec"])){
-              return;
-            }
-          }
-          if(ipTokens.length > 0){
-            let ipStr = row.legs.map(l=>l.dstIp+" "+l.srcIp).join(" ") + (row.mxl ? " " + row.mxl.flowId + " " + row.mxl.domainId : "") + (row.is07 ? " " + row.is07.host : "");
-            if(!tokenSearch(ipStr, ipTokens)){
-              return;
-            }
+          if(searchTokens.length > 0 && !matchesSearch(row, deviceFields, searchTokens)){
+            return;
           }
           senderRows.push(row);
         });
@@ -389,23 +393,8 @@
             notes: r.notes || null
           };
 
-          if(searchTokens.length > 0){
-            if(!tokenSearch({alias:row.alias, name:row.name, notes:row.notes?.text || ""}, searchTokens, ["alias","name","notes"]) &&
-               !tokenSearch({alias:deviceAlias, name:dev.name||"", notes:dev.notes?.text || ""}, searchTokens, ["alias","name","notes"]) &&
-               !tokenSearch({alias:nodeLabel, name:nodeLabel, notes:dev.nodeNotes?.text || ""}, searchTokens, ["alias","name","notes"])){
-              return;
-            }
-          }
-          if(formatTokens.length > 0){
-            if(!tokenSearch({format:row.format, codec:row.codec}, formatTokens, ["format","codec"])){
-              return;
-            }
-          }
-          if(ipTokens.length > 0){
-            let ipStr = row.legs.map(l=>l.dstIp+" "+l.srcIp).join(" ") + (row.mxl ? " " + row.mxl.flowId + " " + row.mxl.domainId : "") + (row.is07 ? " " + row.is07.host : "");
-            if(!tokenSearch(ipStr, ipTokens)){
-              return;
-            }
+          if(searchTokens.length > 0 && !matchesSearch(row, deviceFields, searchTokens)){
+            return;
           }
           receiverRows.push(row);
         });
@@ -567,6 +556,13 @@
             // (which would wipe the user's expand state).
             if(!Array.isArray(filter.collapsedNodes)){ filter.collapsedNodes = []; }
             if(typeof filter.groupBy !== "string"){ filter.groupBy = ""; }
+            // The codec / format and IP fields are gone; a term left in
+            // them would filter without being seen.
+            if("searchFormat" in filter || "searchIp" in filter){
+              delete filter.searchFormat;
+              delete filter.searchIp;
+              saveFilter();
+            }
           }else{
             saveFilter();
           }
@@ -1119,21 +1115,10 @@
 
     <ul class="menu bg-base-200 menu-horizontal rounded-box filter-nav">
       <li>
-        <label class="input input-ghost flex gap-2">
-          <input bind:value={filter.search} on:input={()=>changeFilter()} type="text" class="grow" placeholder="Search Names" />
+        <label class="input input-ghost flex gap-2 det-search" use:OverlayMenuService.tooltip
+               data-tooltip="Finds names, descriptions, tags, maker and product, format and codec, and addresses. && needs both, || either.">
+          <input bind:value={filter.search} on:input={()=>changeFilter()} type="text" class="grow" placeholder="Search name, description, tag, format, IP" />
           <Icon src={MagnifyingGlass}></Icon>
-        </label>
-      </li>
-      <li>
-        <label class="input input-ghost flex gap-2">
-          <input bind:value={filter.searchFormat} on:input={()=>changeFilter()} type="text" class="grow" placeholder="Search Codec / Format" />
-          <Icon src={RectangleGroup}></Icon>
-        </label>
-      </li>
-      <li>
-        <label class="input input-ghost flex gap-2">
-          <input bind:value={filter.searchIp} on:input={()=>changeFilter()} type="text" class="grow" placeholder="Search IP" />
-          <Icon src={RectangleGroup}></Icon>
         </label>
       </li>
       <li>
@@ -1183,10 +1168,7 @@
           <span class="det-tag-head-key">{tagName(filter.groupBy)}</span>
           <span class="det-node-name" class:det-tag-head-none={grp.label.startsWith("Without ")}
                 use:OverlayMenuService.tooltip
-                data-tooltip="{grp.devices.length} {grp.devices.length === 1 ? "device" : "devices"} — click to {nodeOpen ? "collapse" : "expand"}">{grp.label}</span>
-          <span class="det-head-spacer"></span>
-          <span class="det-device-counts det-slot">{grp.devices.length} {grp.devices.length === 1 ? "Device" : "Devices"}</span>
-          <span class="det-device-counts"><span class="det-count">{grp.tx} TX</span> · <span class="det-count">{grp.rx} RX</span></span>
+                data-tooltip={headTip(grp.label, null, grp.tx, grp.rx, null, grp.devices.length, "Click to " + (nodeOpen ? "collapse" : "expand"))}>{grp.label}</span>
         </div>
       {:else if grp.grouped}
         {@const nodeDot = nodeGroupDotClass(grp)}
@@ -1209,7 +1191,7 @@
                 }"></span>
           <span class="det-node-name"
                 use:OverlayMenuService.tooltip
-                data-tooltip="NMOS Node with {grp.devices.length} devices — click to {nodeOpen ? "collapse" : "expand"}">{grp.label}</span>
+                data-tooltip={headTip(grp.label, nodeDev.nodeNotes, grp.tx, grp.rx, grp.bandwidth, grp.devices.length, "Click to " + (nodeOpen ? "collapse" : "expand"))}>{grp.label}</span>
           <button on:click|stopPropagation={()=>openLabelEditor("node_" + grp.key, "node", nodeDev.nodeLabelRaw, nodeDev.nodeAlias || nodeDev.nodeLabelRaw, undefined, nodeDev.nodeNotes)}
                   class="det-icon-btn det-hover"
                   use:OverlayMenuService.tooltip data-tooltip="Edit name, description and tags">
@@ -1218,7 +1200,6 @@
           {#if nodeDev.nodeAsset}
             <span class="det-asset" use:OverlayMenuService.tooltip data-tooltip={nodeDev.nodeAsset.tooltip}>{nodeDev.nodeAsset.text}</span>
           {/if}
-          <TagPill notes={nodeDev.nodeNotes} />
           {#if ptpDev}
             <span class={"det-ptp " + (ptpOk(ptpDev) ? "det-ptp-ok" : "det-ptp-warn")}
                   use:OverlayMenuService.tooltip
@@ -1241,12 +1222,7 @@
               </a>
             {/if}
           </span>
-          <span class="det-head-spacer"></span>
-          <Bandwidth bw={grp.bandwidth} />
-          <span class="det-device-counts det-slot">{grp.devices.length} Devices</span>
-          <span class="det-device-counts"><span class="det-count">{grp.tx} TX</span> · <span class="det-count">{grp.rx} RX</span></span>
         </div>
-        <Notes notes={nodeDev.nodeNotes} cls="det-notes-node" />
       {/if}
       {#if nodeOpen}
       {#each grp.devices as dev (dev.id)}
@@ -1269,7 +1245,7 @@
                       (dev.gmid ? "PTP locked to "+dev.gmid+" — does not match accepted GMID" : "No PTP lock detected")
                     }"></span>
             {/if}
-            <span class="det-card-title" use:OverlayMenuService.tooltip data-tooltip="{dev.tooltip}">{inNode ? dev.shortLabel : dev.label}</span>
+            <span class="det-card-title" use:OverlayMenuService.tooltip data-tooltip={headTip(dev.tooltip, dev.notes, dev.senders.length, dev.receivers.length, dev.bandwidth)}>{inNode ? dev.shortLabel : dev.label}</span>
             <button on:click|stopPropagation={()=>openLabelEditor(dev.id, "device", dev.name, dev.alias, nodeOfCard(dev, inNode), dev.notes)} class="det-icon-btn det-hover"
                     use:OverlayMenuService.tooltip data-tooltip="Edit name, description and tags">
               <Icon src={Pencil}></Icon>
@@ -1277,7 +1253,6 @@
             {#if cardAsset(dev, inNode)}
               <span class="det-asset" use:OverlayMenuService.tooltip data-tooltip={cardAsset(dev, inNode).tooltip}>{cardAsset(dev, inNode).text}</span>
             {/if}
-            <TagPill notes={dev.notes} />
             {#if dev.gmid && !inNode}
               <span class={"det-ptp " + (ptpOk(dev) ? "det-ptp-ok" : "det-ptp-warn")}
                     use:OverlayMenuService.tooltip
@@ -1317,7 +1292,6 @@
                 Forget
               </button>
             {/if}
-            <Bandwidth bw={dev.bandwidth} />
             <span class="det-num det-slot" use:OverlayMenuService.tooltip
                   data-tooltip="Sorting number: devices are listed by it, in the crosspoint and here. A number in use swaps with that device; empty clears it.">
               <span class="det-num-label" aria-hidden="true">Sorting</span>
@@ -1328,9 +1302,7 @@
                      on:keydown={deviceNumKey}
                      on:change={(e)=>changeDeviceNum(dev, e)} />
             </span>
-            <span class="det-device-counts"><span class="det-count">{dev.senders.length} TX</span> · <span class="det-count">{dev.receivers.length} RX</span></span>
           </div>
-          <Notes notes={dev.notes} cls={grp.tag ? "det-notes-in-tag" : grp.grouped ? "det-notes-in-group" : ""} />
 
           {#if isExpanded}
 
