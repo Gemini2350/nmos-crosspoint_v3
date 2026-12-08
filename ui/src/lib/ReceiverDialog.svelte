@@ -256,7 +256,7 @@
               {#each o.channels as och, n}
                 {#if n === 0}
                   <span class="cmw-out" style={"grid-row: span " + o.channels.length}
-                        use:OverlayMenuService.tooltip data-tooltip={o.name + (o.deviceName ? "\nOn the device: " + o.deviceName : "") + (o.mayMute ? "" : "\nNo silent channels")}>{o.name}<small>{outputKind(o)}</small></span>
+                        use:OverlayMenuService.tooltip data-tooltip={o.name + (o.deviceName ? "\nOn the device: " + o.deviceName : "") + (o.mayMute ? "" : "\nNo silent channels")}><span class="cmw-out-name" style="top: var(--t2)">{o.name}<small>{outputKind(o)}</small></span></span>
                 {/if}
                 <span class="cmw-ch" style="left: var(--l1)" use:OverlayMenuService.tooltip data-tooltip={och.label || ""}>{channelRowLabel(och.label, n)}</span>
                 {#each myInputs as inp}

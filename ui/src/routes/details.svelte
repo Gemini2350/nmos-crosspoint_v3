@@ -6,7 +6,7 @@
     import { Icon, MagnifyingGlass, RectangleGroup, Pencil, ChevronRight,
        VideoCamera, Microphone, DocumentText,
        CodeBracketSquare, ArrowTopRightOnSquare,
-       Clock, ChevronDoubleDown, ChevronDoubleUp, ArrowsRightLeft, Eye, EyeSlash
+       Clock, ChevronDoubleDown, ChevronDoubleUp, ArrowsRightLeft, Eye, EyeSlash, Tag
      } from "svelte-hero-icons";
 
     import ScrollArea from "../lib/ScrollArea.svelte";
@@ -22,6 +22,7 @@
     import { switchFlow } from "../lib/activation";
     import { legacyCopy, downloadText, fileSafe } from "../lib/clipboard";
     import ChannelMapDialog from "../lib/ChannelMapDialog.svelte";
+    import TagPill from "../lib/TagPill.svelte";
     import Notes from "../lib/Notes.svelte";
 
 
@@ -68,7 +69,10 @@
       collapsedNodes: [],
       search:"",
       searchFormat:"",
-      searchIp:""
+      searchIp:"",
+      // "" = devices under their NMOS node; a tag key ("user:Raum",
+      // "asset:manufacturer") = devices grouped by that tag's value.
+      groupBy:""
     };
 
     // ----- Source data -----
@@ -178,6 +182,7 @@
       nodeAsset:any;       // the same of its node
       notes:any;           // IS-13 description and tags (server: annotationNotes.ts), or null
       nodeNotes:any;       // the same of its node
+      groupTags:any[];     // tags to group by, {key, label, value} (server: annotationNotes.groupTags)
       nodeHidden:boolean;  // ... or its whole node is
       // PTP Grand-Master ID the node clock is locked to (or "" if none / not PTP).
       gmid:string;
@@ -206,6 +211,7 @@
       key:string;          // nodeId (or dev.id for standalone devices)
       label:string;        // node label shown in the group header
       grouped:boolean;     // true = render header + nested cards
+      tag:boolean;         // a group of one tag value, not a node (filter.groupBy)
       tx:number;           // aggregate sender count (header badge)
       rx:number;           // aggregate receiver count
       bandwidth:any;       // the node's total bandwidth (server-computed)
@@ -429,6 +435,7 @@
           nodeAsset: dev.nodeAsset || null,
           notes: dev.notes || null,
           nodeNotes: dev.nodeNotes || null,
+          groupTags: Array.isArray(dev.groupTags) ? dev.groupTags : [],
           gmid: dev.gmid || "",
           gmidLocked: !!dev.gmidLocked,
           deviceUrl: dev.deviceUrl || "",
@@ -453,7 +460,7 @@
         let key = row.nodeId || row.id;
         let grp = groupByKey[key];
         if(!grp){
-          grp = { key, label: row.nodeLabel || row.label, grouped:false, tx:0, rx:0,
+          grp = { key, label: row.nodeLabel || row.label, grouped:false, tag:false, tx:0, rx:0,
                   bandwidth: (row.nodeId && sourceState?.nodeBandwidth?.[row.nodeId]) || null, devices: [] };
           groupByKey[key] = grp;
           newGroups.push(grp);
@@ -467,10 +474,39 @@
 
       // Reassign — this is what makes Svelte re-render
       deviceList = newList;
-      nodeGroups = newGroups;
+      nodeGroups = tagName(filter.groupBy) ? tagGroups(newList, filter.groupBy) : newGroups;
       computeOfflineDevices();
     }
 
+
+    // Grouping by a tag: one group per value, in natural order, devices in
+    // their sorting-number order within; those without the tag come last.
+    // A tag that no device carries any more falls back to node grouping.
+    function tagName(key:string):string{
+      if(!key) return "";
+      const t = (sourceState?.groupTagNames || []).find((x:any) => x && x.key === key);
+      return t ? t.label : "";
+    }
+    function tagGroups(list:DeviceRow[], key:string):NodeGroup[]{
+      const name = tagName(key);
+      const byValue:{[v:string]:NodeGroup} = {};
+      for(const row of list){
+        const value = (row.groupTags.find((t:any) => t && t.key === key) || { value: "" }).value;
+        const k = "tag:" + key + "=" + value;
+        const grp = byValue[value] ||= { key: k, label: value ? value : "Without " + name, grouped: true, tag: true,
+                                         tx: 0, rx: 0, bandwidth: null, devices: [] };
+        grp.devices.push(row);
+        grp.tx += row.senders.length;
+        grp.rx += row.receivers.length;
+      }
+      const values = Object.keys(byValue).sort((a, b) => a === "" ? 1 : b === "" ? -1 : a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+      return values.map((v) => byValue[v]);
+    }
+    function changeGroupBy(){
+      filter = filter;
+      saveFilter();
+      scheduleRebuild();
+    }
 
     function saveFilter(){
       try{
@@ -530,6 +566,7 @@
             // lack this field — backfill instead of bumping the version
             // (which would wipe the user's expand state).
             if(!Array.isArray(filter.collapsedNodes)){ filter.collapsedNodes = []; }
+            if(typeof filter.groupBy !== "string"){ filter.groupBy = ""; }
           }else{
             saveFilter();
           }
@@ -1106,6 +1143,20 @@
           <span>{allExpanded ? "Collapse all" : "Expand all"}</span>
         </button>
       </li>
+      {#if (sourceState?.groupTagNames || []).length > 0}
+      <li>
+        <label class="det-group-by" use:OverlayMenuService.tooltip
+               data-tooltip="Group the devices by a tag (IS-13 user tags, manufacturer, product, function) instead of by their NMOS node">
+          <Icon src={Tag}></Icon>
+          <select class="select select-ghost select-sm" bind:value={filter.groupBy} on:change={changeGroupBy} aria-label="Group devices by">
+            <option value="">By node</option>
+            {#each sourceState.groupTagNames as t (t.key)}
+              <option value={t.key}>By {t.label} ({t.devices})</option>
+            {/each}
+          </select>
+        </label>
+      </li>
+      {/if}
       <li class="nav-spacer"></li>
       {#if offlineDevices.length + staleFlows.length > 0}
       <li class="det-forget-offline-li">
@@ -1122,8 +1173,22 @@
     <div class="det-cards">
       {#each nodeGroups as grp (grp.key)}
       {@const nodeOpen = !grp.grouped || !(filter.collapsedNodes || []).includes(grp.key)}
+      {@const inNode = grp.grouped && !grp.tag}
       <div class={grp.grouped ? "det-node-group" : "det-node-single"}>
-      {#if grp.grouped}
+      {#if grp.tag}
+        <div class="det-node-head det-tag-head" on:click={()=>toggleNodeGroup(grp)}>
+          <span class={"det-chevron" + (nodeOpen ? " det-chevron-open" : "")}>
+            <Icon src={ChevronRight}></Icon>
+          </span>
+          <span class="det-tag-head-key">{tagName(filter.groupBy)}</span>
+          <span class="det-node-name" class:det-tag-head-none={grp.label.startsWith("Without ")}
+                use:OverlayMenuService.tooltip
+                data-tooltip="{grp.devices.length} {grp.devices.length === 1 ? "device" : "devices"} — click to {nodeOpen ? "collapse" : "expand"}">{grp.label}</span>
+          <span class="det-head-spacer"></span>
+          <span class="det-device-counts det-slot">{grp.devices.length} {grp.devices.length === 1 ? "Device" : "Devices"}</span>
+          <span class="det-device-counts"><span class="det-count">{grp.tx} TX</span> · <span class="det-count">{grp.rx} RX</span></span>
+        </div>
+      {:else if grp.grouped}
         {@const nodeDot = nodeGroupDotClass(grp)}
         {@const ptpDev = grp.devices.find(d => d.gmid)}
         {@const nodeUrl = (grp.devices.find(d => d.deviceUrl) || {deviceUrl:""}).deviceUrl}
@@ -1153,6 +1218,7 @@
           {#if nodeDev.nodeAsset}
             <span class="det-asset" use:OverlayMenuService.tooltip data-tooltip={nodeDev.nodeAsset.tooltip}>{nodeDev.nodeAsset.text}</span>
           {/if}
+          <TagPill notes={nodeDev.nodeNotes} />
           {#if ptpDev}
             <span class={"det-ptp " + (ptpOk(ptpDev) ? "det-ptp-ok" : "det-ptp-warn")}
                   use:OverlayMenuService.tooltip
@@ -1180,9 +1246,7 @@
           <span class="det-device-counts det-slot">{grp.devices.length} Devices</span>
           <span class="det-device-counts"><span class="det-count">{grp.tx} TX</span> · <span class="det-count">{grp.rx} RX</span></span>
         </div>
-        {#if nodeDev.nodeNotes && (nodeDev.nodeNotes.shown || nodeDev.nodeNotes.tags.length > 0)}
-          <Notes notes={nodeDev.nodeNotes} cls="det-notes-node" />
-        {/if}
+        <Notes notes={nodeDev.nodeNotes} cls="det-notes-node" />
       {/if}
       {#if nodeOpen}
       {#each grp.devices as dev (dev.id)}
@@ -1194,7 +1258,7 @@
             <span class={"det-chevron" + (isExpanded ? " det-chevron-open" : "")}>
               <Icon src={ChevronRight}></Icon>
             </span>
-            {#if !grp.grouped}
+            {#if !inNode}
               <!-- Status dot / PTP clock / web-UI link are node-level facts;
                    inside a node group they live once in the group header. -->
               <span class={"det-device-dot det-device-dot-" + dotClass}
@@ -1205,15 +1269,16 @@
                       (dev.gmid ? "PTP locked to "+dev.gmid+" — does not match accepted GMID" : "No PTP lock detected")
                     }"></span>
             {/if}
-            <span class="det-card-title" use:OverlayMenuService.tooltip data-tooltip="{dev.tooltip}">{grp.grouped ? dev.shortLabel : dev.label}</span>
-            <button on:click|stopPropagation={()=>openLabelEditor(dev.id, "device", dev.name, dev.alias, nodeOfCard(dev, grp.grouped), dev.notes)} class="det-icon-btn det-hover"
+            <span class="det-card-title" use:OverlayMenuService.tooltip data-tooltip="{dev.tooltip}">{inNode ? dev.shortLabel : dev.label}</span>
+            <button on:click|stopPropagation={()=>openLabelEditor(dev.id, "device", dev.name, dev.alias, nodeOfCard(dev, inNode), dev.notes)} class="det-icon-btn det-hover"
                     use:OverlayMenuService.tooltip data-tooltip="Edit name, description and tags">
               <Icon src={Pencil}></Icon>
             </button>
-            {#if cardAsset(dev, grp.grouped)}
-              <span class="det-asset" use:OverlayMenuService.tooltip data-tooltip={cardAsset(dev, grp.grouped).tooltip}>{cardAsset(dev, grp.grouped).text}</span>
+            {#if cardAsset(dev, inNode)}
+              <span class="det-asset" use:OverlayMenuService.tooltip data-tooltip={cardAsset(dev, inNode).tooltip}>{cardAsset(dev, inNode).text}</span>
             {/if}
-            {#if dev.gmid && !grp.grouped}
+            <TagPill notes={dev.notes} />
+            {#if dev.gmid && !inNode}
               <span class={"det-ptp " + (ptpOk(dev) ? "det-ptp-ok" : "det-ptp-warn")}
                     use:OverlayMenuService.tooltip
                     data-tooltip="{dev.gmidLocked ? "PTP locked to GMID " + dev.gmid : "PTP clock present but not locked — GMID " + dev.gmid}">
@@ -1228,13 +1293,13 @@
                 <Icon src={ArrowsRightLeft}></Icon>Channel Map{#if dev.channelMap.error}<span class="det-cm-pill-warn">!</span>{/if}
               </button>
             {/if}
-            <button on:click|stopPropagation={()=>toggleCardHidden(dev, grp.grouped)} class="det-icon-btn" class:det-hover={!cardHidden(dev, grp.grouped)}
-                    aria-label="Hidden in the Crosspoint" aria-pressed={cardHidden(dev, grp.grouped)}
-                    use:OverlayMenuService.tooltip data-tooltip={hiddenTip(cardHidden(dev, grp.grouped), grp.grouped && dev.nodeHidden ? "node" : "")}>
-              <Icon src={cardHidden(dev, grp.grouped) ? EyeSlash : Eye}></Icon>
+            <button on:click|stopPropagation={()=>toggleCardHidden(dev, inNode)} class="det-icon-btn" class:det-hover={!cardHidden(dev, inNode)}
+                    aria-label="Hidden in the Crosspoint" aria-pressed={cardHidden(dev, inNode)}
+                    use:OverlayMenuService.tooltip data-tooltip={hiddenTip(cardHidden(dev, inNode), inNode && dev.nodeHidden ? "node" : "")}>
+              <Icon src={cardHidden(dev, inNode) ? EyeSlash : Eye}></Icon>
             </button>
             <span class="det-head-actions det-hover">
-              {#if dev.deviceUrl && !grp.grouped}
+              {#if dev.deviceUrl && !inNode}
                 <a href={dev.deviceUrl} target="_blank" rel="noopener noreferrer"
                    class="det-icon-btn det-icon-link"
                    on:click|stopPropagation
@@ -1265,9 +1330,7 @@
             </span>
             <span class="det-device-counts"><span class="det-count">{dev.senders.length} TX</span> · <span class="det-count">{dev.receivers.length} RX</span></span>
           </div>
-          {#if dev.notes && (dev.notes.shown || dev.notes.tags.length > 0)}
-            <Notes notes={dev.notes} cls={grp.grouped ? "det-notes-in-group" : ""} />
-          {/if}
+          <Notes notes={dev.notes} cls={grp.tag ? "det-notes-in-tag" : grp.grouped ? "det-notes-in-group" : ""} />
 
           {#if isExpanded}
 

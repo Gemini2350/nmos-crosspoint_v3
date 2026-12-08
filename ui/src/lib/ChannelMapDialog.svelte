@@ -5,9 +5,13 @@
   // activation (channelMapTake), checked by the backend against the
   // device's capabilities first. Order, names and caps come from the
   // backend (is08.ts); the window follows the crosspoint state while open.
+  // Only the crosspoints near the view are rendered (channelMap.ts,
+  // cmBodyRows): a large device has hundreds of thousands.
   import ServerConnector from "./ServerConnector/ServerConnectorService";
   import OverlayMenuService from "./OverlayMenu/OverlayMenuService";
-  import { cmColor, wantsOf, routable, cellClass, stagedCount, channelRowLabel, cmColumns, inputBands, outputHeading, startsRun, stickyGrid, inputStarts } from "./channelMap";
+  import { cmColor, wantsOf, routable, cellClass, stagedCount, channelRowLabel, cmColumns, inputBands, outputHeading, startsRun, stickyGrid, inputStarts,
+           cmBodyRows, cmBodyCols, trackStarts, visibleSlice } from "./channelMap";
+  import { onDestroy } from "svelte";
   import type { Want } from "./channelMap";
 
   export let state:any = null;     // the "crosspoint" sync object
@@ -39,6 +43,51 @@
   $: staged = outputs.reduce((n, o) => n + stagedCount(wanted[o.id] || [], active[o.id] || []), 0);
   $: summary = describe(outputs, inputs);
   $: starts = inputStarts(inputs, 2);
+
+  // The part of the grid in view, in px from its top left corner, and the
+  // laid-out tracks; from them the rows and columns to render crosspoints in.
+  let scroller:HTMLDivElement;
+  let grid:HTMLDivElement;
+  let rowStarts:number[] = [], rowSizes:number[] = [], colStarts:number[] = [], colSizes:number[] = [];
+  let view = { top: 0, left: 0, h: 0, w: 0 };
+  const EXTRA = 8;
+  $: body = cmBodyRows(outputs);
+  $: cols = cmBodyCols(inputs, 2);
+  $: rSlice = visibleSlice(body.rows, (r) => r.gridRow, rowStarts, rowSizes, view.top, view.top + view.h, EXTRA);
+  $: cSlice = visibleSlice(cols, (k) => k.gridCol, colStarts, colSizes, view.left, view.left + view.w, EXTRA);
+  $: visRows = body.rows.slice(rSlice[0], rSlice[1] + 1);
+  $: visCols = cols.slice(cSlice[0], cSlice[1] + 1);
+
+  const px = (v:string) => v.split(" ").map((x) => parseFloat(x) || 0);
+  // From the scroll offsets and the box's padding (the grid is its only
+  // child), not from screen rectangles: those shrink with the window's
+  // opening zoom, and a scroll during it would render the wrong part.
+  function measureView(){
+    if(!scroller || !grid) return;
+    const cs = getComputedStyle(scroller);
+    view = { top: scroller.scrollTop - (parseFloat(cs.paddingTop) || 0), left: scroller.scrollLeft - (parseFloat(cs.paddingLeft) || 0),
+             h: scroller.clientHeight, w: scroller.clientWidth };
+  }
+  function measure(){
+    if(!grid) return;
+    const cs = getComputedStyle(grid);
+    rowSizes = px(cs.gridTemplateRows); colSizes = px(cs.gridTemplateColumns);
+    rowStarts = trackStarts(rowSizes, parseFloat(cs.rowGap) || 0);
+    colStarts = trackStarts(colSizes, parseFloat(cs.columnGap) || 0);
+    measureView();
+  }
+  let frame = 0;
+  function onScroll(){
+    if(frame) return;
+    frame = requestAnimationFrame(() => { frame = 0; measureView(); });
+  }
+  // Measure again whenever the grid or the scroll box changes size.
+  function sized(node:HTMLElement){
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(node);
+    return { destroy(){ ro.disconnect(); } };
+  }
+  onDestroy(() => { if(frame) cancelAnimationFrame(frame); });
 
   export function open(id:string){
     devId = id;
@@ -117,8 +166,9 @@
       {#if (cm.sharedWith || []).length > 0}<div class="sd-note cmw-msg">The same Channel Mapping API also serves {cm.sharedWith.join(", ")}.</div>{/if}
 
       {#if outputs.length > 0 && inputs.length > 0}
-        <div class="cmw-scroll">
-          <div class="cmw-grid" use:stickyGrid={2} style={"grid-template-columns: " + cmColumns("auto auto", inputs)}>
+        <div class="cmw-scroll" bind:this={scroller} on:scroll={onScroll} use:sized>
+          <div class="cmw-grid" bind:this={grid} use:stickyGrid={2} use:sized
+               style={"grid-template-columns: " + cmColumns("auto auto", inputs) + "; grid-template-rows: " + body.template}>
             <!-- Signal flow as in the Crosspoint: sources (inputs) across the
                  top, destinations (outputs) down the left. -->
             <span class="cmw-corner" style="grid-column: 1 / span 2; grid-row: 1 / span 3"><span class="cmw-axis cmw-axis-in">Inputs <b>→</b></span><span class="cmw-axis cmw-axis-out">Outputs <b>→</b></span></span>
@@ -139,22 +189,24 @@
             {#each outputs as o, oi (o.id)}
               {@const head = outputHeading(outputs, oi)}
               {#if head}
-                <span class="cmw-oband" class:cmw-band-net={head.net}><span use:OverlayMenuService.tooltip data-tooltip={head.tip}>{head.label}</span></span>
+                <span class="cmw-oband" class:cmw-band-net={head.net} style={"grid-row: " + body.heads[oi]}><span use:OverlayMenuService.tooltip data-tooltip={head.tip}>{head.label}</span></span>
               {/if}
-              <span class="cmw-sep"></span>
+              <span class="cmw-sep" style={"grid-row: " + body.seps[oi]}></span>
+              {#if o.channels.length > 0}
+                <span class="cmw-out" style={"grid-column: 1; grid-row: " + body.starts[oi] + " / span " + o.channels.length}
+                      use:OverlayMenuService.tooltip data-tooltip={o.name + (o.deviceName ? "\nOn the device: " + o.deviceName : "") + (o.mayMute ? "" : "\nNo silent channels")}><span class="cmw-out-name">{o.name}<small>{kindText(o)}</small></span></span>
+              {/if}
               {#each o.channels as och, row}
-                {#if row === 0}
-                  <span class="cmw-out" style={"grid-row: span " + o.channels.length}
-                        use:OverlayMenuService.tooltip data-tooltip={o.name + (o.deviceName ? "\nOn the device: " + o.deviceName : "") + (o.mayMute ? "" : "\nNo silent channels")}>{o.name}<small>{kindText(o)}</small></span>
-                {/if}
-                <span class="cmw-ch" style="left: var(--l1)" use:OverlayMenuService.tooltip data-tooltip={och.label || ""}>{channelRowLabel(och.label, row)}</span>
-                {#each inputs as inp, ii}
-                  {#each inp.channels as label, c}
-                    <button class={cellClass(o, wanted[o.id]?.[row], active[o.id]?.[row], inp.id, c + 1) + (c === 0 && startsRun(inputs, ii) ? " cmw-gap" : "")} style={"--c:" + cmColor(inp.k)}
-                            disabled={!routable(o, inp.id)} aria-label={o.name + " channel " + (row + 1) + " from " + inp.name + " " + (c + 1)}
-                            on:click={()=>pick(o, row, inp.id, c + 1)}></button>
-                  {/each}
-                {/each}
+                <span class="cmw-ch" style={"left: var(--l1); grid-column: 2; grid-row: " + (body.starts[oi] + row)} use:OverlayMenuService.tooltip data-tooltip={och.label || ""}>{channelRowLabel(och.label, row)}</span>
+              {/each}
+            {/each}
+            <!-- The crosspoints near the view only (see visibleSlice). -->
+            {#each visRows as r (r.gridRow)}
+              {#each visCols as k (k.gridCol)}
+                <button class={cellClass(r.o, wanted[r.o.id]?.[r.row], active[r.o.id]?.[r.row], k.inp.id, k.c + 1) + (k.gap ? " cmw-gap" : "")}
+                        style={"grid-row: " + r.gridRow + "; grid-column: " + k.gridCol + "; --c:" + cmColor(k.inp.k)}
+                        disabled={!routable(r.o, k.inp.id)} aria-label={r.o.name + " channel " + (r.row + 1) + " from " + k.inp.name + " " + (k.c + 1)}
+                        on:click={()=>pick(r.o, r.row, k.inp.id, k.c + 1)}></button>
               {/each}
             {/each}
           </div>

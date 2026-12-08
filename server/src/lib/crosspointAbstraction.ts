@@ -14,7 +14,7 @@ import { flowCapAttrs, capSignature, acceptedSignatures, capsSummary } from "./r
 import { clashingOwners } from "./senderAlias";
 import { senderCard, receiverCard, SenderCard } from "./senderCard";
 import { assetInfo, AssetInfo } from "./assetInfo";
-import { resourceNotes, buildNotesPatch, buildNotesResetPatch, ResourceNotes, WantedNotes } from "./annotationNotes";
+import { resourceNotes, buildNotesPatch, buildNotesResetPatch, groupTags, ResourceNotes, WantedNotes, GroupTag } from "./annotationNotes";
 import { senderActivationAllowed, autoActivateAllowed, SENDER_ACTIVATION_OFF } from "./senderActivation";
 import { buildChannelMapView, sortChannelMapView, outputSegments, receiverTargets, checkOutputMap, mapAction, WantedChannel, ChannelMapLookup, ChannelMapInput, ChannelMapOutput, ChannelMapSegment, ChannelMapTarget } from "./is08";
 
@@ -425,19 +425,29 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
         });
     }
 
-    /**
-     * IS-13: set (label) or reset (null) the label of a node, device, sender
-     * or receiver on the device itself. On success the local alias goes: the
-     * device's own label is the one to show, and it arrives through IS-04.
-     * `id` is a crosspoint id — "node_<node id>" or "nmos_<resource id>".
-     */
+    /** The NMOS device behind a crosspoint device id: "nmos_<device id>"
+     *  itself, and for a grouphint group ("nmosgrp_<hash>") the one device
+     *  all its senders and receivers belong to (a group never spans two
+     *  devices, its hash includes the device id). "" when there is none. */
+    private nmosDeviceIdOf(id:string): string {
+        if(typeof id !== "string") return "";
+        if(id.startsWith("nmos_")) return id.substring(5);
+        if(id.startsWith("nmosgrp_")){
+            const dev = (this.crosspointState?.devices || []).find((d:any) => d && d.id === id);
+            return dev ? this.resolveDeviceNodeInfo(dev as CrosspointDevice).nmosDevId : "";
+        }
+        return "";
+    }
+
     /** IS-08: read a device's Channel Map again (the Details page's
-     *  "Re-read"). `id` is the crosspoint device id, "nmos_<device id>". */
+     *  "Re-read"). `id` is the crosspoint device id, "nmos_<device id>" or
+     *  a grouphint group's "nmosgrp_<hash>". */
     async readChannelMap(id:string): Promise<any> {
         const conn = NmosRegistryConnector.instance;
         if(!conn) throw new Error("NMOS connection not running.");
-        if(!id.startsWith("nmos_")) throw new Error("Not an NMOS device: " + id);
-        await conn.readChannelMap(id.substring(5));
+        const devId = this.nmosDeviceIdOf(id);
+        if(!devId) throw new Error("Not an NMOS device: " + id);
+        await conn.readChannelMap(devId);
         return { message: 200 };
     }
 
@@ -450,7 +460,8 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
     async takeChannelMap(id:string, changes:{ [outputId:string]: any }): Promise<any> {
         const conn = NmosRegistryConnector.instance;
         if(!conn) throw new Error("NMOS connection not running.");
-        if(!id.startsWith("nmos_")) throw new Error("Not an NMOS device: " + id);
+        const devId = this.nmosDeviceIdOf(id);
+        if(!devId) throw new Error("Not an NMOS device: " + id);
         const cm:any = (this.crosspointState?.devices || []).find((d:any) => d && d.id === id)?.channelMap;
         if(!cm || !Array.isArray(cm.outputs)) throw new Error("This device has no Channel Map.");
         const view = { inputs: cm.inputs || [], outputs: cm.outputs };
@@ -470,20 +481,40 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
         }
         if(errors.length > 0) throw new Error(errors.join("\n"));
         if(changed === 0) return { message: 200, data: { changed: 0 } };
-        await conn.activateChannelMap(id.substring(5), action);
+        await conn.activateChannelMap(devId, action);
         return { message: 200, data: { changed } };
     }
 
+    /**
+     * IS-13: set (label) or reset (null) the label of a node, device, sender
+     * or receiver on the device itself. On success the local alias goes: the
+     * device's own label is the one to show, and it arrives through IS-04.
+     * `id` is a crosspoint id — "node_<node id>", "nmos_<resource id>" or a
+     * grouphint group's "nmosgrp_<hash>" (see annotationTarget).
+     */
     async annotate(id:string, label:string|null): Promise<any> {
         const conn = NmosRegistryConnector.instance;
         if(!conn) throw new Error("NMOS connection not running.");
-        let kind:any = null, nmosId = "";
-        if(id.startsWith("node_")){ kind = "node"; nmosId = id.substring(5); }
-        else if(id.startsWith("nmos_")){ nmosId = id.substring(5); kind = conn.annotationKindOf(nmosId); }
+        const { kind, nmosId } = this.annotationTarget(conn, id);
         if(!kind || !nmosId) throw new Error("Not an NMOS resource: " + id);
+        // A device split into several grouphint cards has one label on the
+        // device for all of them; this card's name is "<device> - <group>".
+        if(id.startsWith("nmosgrp_") && (this.crosspointState?.devices || []).some((d:any) => d && d.id !== id && this.nmosDeviceIdOf(d.id) === nmosId)){
+            throw new Error("This device shows here as several groups (grouphint), and its name on the device covers all of them. Use an alias here instead.");
+        }
         await conn.annotateLabel(kind, nmosId, label);
         try{ await this.changeAlias(id, ""); }catch(e){}
         return { message: 200 };
+    }
+
+    /** IS-13: what a crosspoint id stands for on the device — a node
+     *  ("node_<id>"), a device, sender or receiver ("nmos_<id>"), or the
+     *  device of a grouphint group ("nmosgrp_<hash>"). */
+    private annotationTarget(conn:NmosRegistryConnector, id:string): { kind:any, nmosId:string } {
+        if(id.startsWith("node_")) return { kind: "node", nmosId: id.substring(5) };
+        if(id.startsWith("nmos_")){ const nmosId = id.substring(5); return { kind: conn.annotationKindOf(nmosId), nmosId }; }
+        if(id.startsWith("nmosgrp_")){ const nmosId = this.nmosDeviceIdOf(id); return { kind: nmosId ? "device" : null, nmosId }; }
+        return { kind: null, nmosId: "" };
     }
 
     /**
@@ -495,9 +526,7 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
     async annotateNotes(id:string, wanted:WantedNotes | null): Promise<any> {
         const conn = NmosRegistryConnector.instance;
         if(!conn) throw new Error("NMOS connection not running.");
-        let kind:any = null, nmosId = "";
-        if(id.startsWith("node_")){ kind = "node"; nmosId = id.substring(5); }
-        else if(id.startsWith("nmos_")){ nmosId = id.substring(5); kind = conn.annotationKindOf(nmosId); }
+        const { kind, nmosId } = this.annotationTarget(conn, id);
         if(!kind || !nmosId) throw new Error("Not an NMOS resource: " + id);
         const resource = conn.annotationResource(kind, nmosId);
         if(!resource) throw new Error("The registry does not list this " + kind + " any more.");
@@ -1538,7 +1567,7 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
     private nodeLabelCache: { [devId:string]: string } = {};
     // Manufacturer and product of the device and its node (assetInfo.ts), kept
     // while the device is offline.
-    private assetCache: { [devId:string]: { device: AssetInfo | null, node: AssetInfo | null, notes: ResourceNotes | null, nodeNotes: ResourceNotes | null } } = {};
+    private assetCache: { [devId:string]: { device: AssetInfo | null, node: AssetInfo | null, notes: ResourceNotes | null, nodeNotes: ResourceNotes | null, groupTags: GroupTag[] } } = {};
     // Same idea for the node ID: keeps devices grouped under their node on
     // the Details page even while they are offline.
     private nodeIdCache: { [devId:string]: string } = {};
@@ -1710,7 +1739,8 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
             const senders = flowsOf(dev, "senders"), receivers = flowsOf(dev, "receivers");
             for(const f of senders) delete f.channelSources;
             for(const f of receivers) delete f.channelTargets;
-            const devId = nmosIdOf(dev);
+            // Grouphint groups too: their map is the one of their device.
+            const devId = this.nmosDeviceIdOf(dev.id);
             const raw = devId ? maps[devId] : null;
             if(!raw || !st?.devices?.[devId]){ delete d.channelMap; continue; }
 
@@ -1816,13 +1846,15 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
             if(nmosDev){
                 const nmosNode:any = this.nmosState.nodes?.[info.nodeId];
                 this.assetCache[dev.id] = { device: assetInfo(nmosDev.tags, Bcp008Monitor.instance?.getAsset(info.nmosDevId) || null), node: assetInfo(nmosNode?.tags),
-                                            notes: resourceNotes(nmosDev), nodeNotes: resourceNotes(nmosNode) };
+                                            notes: resourceNotes(nmosDev), nodeNotes: resourceNotes(nmosNode), groupTags: groupTags(nmosDev, nmosNode) };
             }
             d.asset     = this.assetCache[dev.id]?.device || null;
             d.nodeAsset = this.assetCache[dev.id]?.node || null;
             // IS-13 description and tags, of the device and of its node.
             d.notes     = this.assetCache[dev.id]?.notes || null;
             d.nodeNotes = this.assetCache[dev.id]?.nodeNotes || null;
+            // What the Details page can group this device by (its tags, then its node's).
+            d.groupTags = this.assetCache[dev.id]?.groupTags || [];
             d.annotatable = !!nodeId && annotatableNodes.has(nodeId);
             d.gmid       = gm.gmid;
             d.gmidLocked = gm.locked;
@@ -2114,6 +2146,19 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
         // back to the sender's reserved pool address (setMulticast).
         (this.crosspointState as any).multicastDhcp = !!MulticastLeaseManager.instance?.isEnabled();
 
+        // The tags the Details page offers to group devices by, user tags
+        // first, each with the number of devices that carry it.
+        const tagNames: { [key:string]: { key:string, label:string, devices:number } } = {};
+        for(const dev of this.crosspointState.devices){
+            for(const t of ((dev as CrosspointDevice).groupTags || [])){
+                (tagNames[t.key] ||= { key: t.key, label: t.label, devices: 0 }).devices++;
+            }
+        }
+        (this.crosspointState as any).groupTagNames = Object.values(tagNames).sort((a, b) => {
+            const ua = a.key.startsWith("user:"), ub = b.key.startsWith("user:");
+            return ua !== ub ? (ua ? -1 : 1) : a.label.localeCompare(b.label);
+        });
+
         try{ this.enrichChannelMaps(); }catch(e:any){
             SyncLog.log("warn", "Crosspoint", "IS-08 Channel Map not built: " + (e?.message || e));
         }
@@ -2344,6 +2389,7 @@ export interface CrosspointDevice {
     // Description and tags (annotationNotes.ts), of the device and its node.
     notes?:ResourceNotes | null,
     nodeNotes?:ResourceNotes | null,
+    groupTags?:GroupTag[],
     // NMOS Node id backing this device (cached across offline transitions).
     // The Details page groups devices that share a node under one header.
     nodeId?:string,

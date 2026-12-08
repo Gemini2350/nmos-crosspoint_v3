@@ -25,6 +25,9 @@ export interface ResourceNotes {
     fixed: NotesTag[];
     /** Description and user tags, one per line: tooltip and name search. */
     text: string;
+    /** The user tags alone, "Name: value" one per line: the Details page
+     *  shows them on hover, "" when there are none. */
+    tagText: string;
 }
 
 // RFC 8141: the characters a URN's NSS may carry as they are; everything
@@ -83,8 +86,9 @@ export function resourceNotes(resource: any): ResourceNotes | null {
     }
     if (!description && tags.length === 0 && fixed.length === 0) return null;
     const shown = description && description !== label ? description : "";
-    const text = [shown, ...tags.map((t) => t.value ? t.name + ": " + t.value : t.name)].filter((x) => x).join("\n");
-    return { description, shown, tags, fixed, text };
+    const lines = tags.map((t) => t.value ? t.name + ": " + t.value : t.name);
+    const text = [shown, ...lines].filter((x) => x).join("\n");
+    return { description, shown, tags, fixed, text, tagText: lines.join("\n") };
 }
 
 export interface WantedNotes { description: string; tags: Array<{ name: string; value: string }>; }
@@ -134,4 +138,45 @@ export function buildNotesResetPatch(resource: any): any {
         for (const k of keys) patch.tags[k] = null;
     }
     return patch;
+}
+
+/** A tag the Details page can group devices by: `key` tells user tags
+ *  ("user:<name>") from asset tags ("asset:<kind>"), `label` is what the
+ *  operator reads, `value` the values joined with ", ". */
+export interface GroupTag { key: string; label: string; value: string; }
+
+// Asset tags that sort devices into kinds (BCP-002-02). The instance id is
+// one per device and a grouphint belongs to senders and receivers, so
+// neither would group anything.
+const GROUP_ASSETS: { [prefix: string]: [string, string] } = {
+    "urn:x-nmos:tag:asset:manufacturer/": ["asset:manufacturer", "Manufacturer"],
+    "urn:x-nmos:tag:asset:product/": ["asset:product", "Product"],
+    "urn:x-nmos:tag:asset:function/": ["asset:function", "Function"],
+};
+
+/** The tags a device can be grouped by, from its own tags and then its
+ *  node's for those the device does not carry (nodes often hold the room
+ *  or the rack for all their devices). Tags without a value are left out. */
+export function groupTags(...resources: any[]): GroupTag[] {
+    const out: GroupTag[] = [];
+    const seen = new Set<string>();
+    for (const r of resources) {
+        const all = (r?.tags && typeof r.tags === "object") ? r.tags : {};
+        for (const key of Object.keys(all)) {
+            const value = values(all[key]).join(", ");
+            if (!value) continue;
+            let k = "", label = "";
+            if (key.startsWith(USER_TAG_PREFIX)) {
+                label = decodeTagName(key.substring(USER_TAG_PREFIX.length));
+                k = "user:" + label;
+            } else {
+                const p = Object.keys(GROUP_ASSETS).find((x) => key.startsWith(x));
+                if (p) [k, label] = GROUP_ASSETS[p];
+            }
+            if (!k || !label || seen.has(k)) continue;
+            seen.add(k);
+            out.push({ key: k, label, value });
+        }
+    }
+    return out;
 }

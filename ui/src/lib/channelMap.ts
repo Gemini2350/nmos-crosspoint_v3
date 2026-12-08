@@ -121,7 +121,8 @@ export function outputHeading(outputs: any[], i: number): { label: string, tip: 
 /** Svelte action on an IS-08 grid: its header rows stick to the top of the
  *  scroll box and its label columns to the left. A sticky row or column
  *  sits where the ones before it end, so the grid gets their sizes as
- *  --t1 (after header row 1), --t2 (after row 2), --l1 (after column 1)
+ *  --t1 (after header row 1), --t2 (after row 2), --t3 (after row 3, where
+ *  the crosspoints start), --l1 (after column 1)
  *  and --lead (after the `lead` label columns), read from the laid-out
  *  tracks and kept current on every resize. */
 export function stickyGrid(node: HTMLElement, lead: number = 2) {
@@ -132,10 +133,75 @@ export function stickyGrid(node: HTMLElement, lead: number = 2) {
     const rg = parseFloat(cs.rowGap) || 0, cg = parseFloat(cs.columnGap) || 0;
     node.style.setProperty("--t1", ((rows[0] || 0) + rg) + "px");
     node.style.setProperty("--t2", ((rows[0] || 0) + (rows[1] || 0) + 2 * rg) + "px");
+    node.style.setProperty("--t3", ((rows[0] || 0) + (rows[1] || 0) + (rows[2] || 0) + 3 * rg) + "px");
     node.style.setProperty("--l1", ((cols[0] || 0) + cg) + "px");
     node.style.setProperty("--lead", (cols.slice(0, lead).reduce((a, b) => a + b, 0) + lead * cg) + "px");
   };
   const ro = new ResizeObserver(set);
   ro.observe(node);
   return { destroy() { ro.disconnect(); } };
+}
+
+// ----- The Channel Map window renders only the crosspoints in view -----
+// A device can have hundreds of channels each way (a DirectOut PRODIGY:
+// 457 input x 516 output channels, 236 000 crosspoints); all of them at
+// once lock the page for minutes. The labels stay complete (one per row
+// and per column), so the tracks keep their sizes; of the crosspoints only
+// those near the scroll box's view exist, placed explicitly in the grid.
+
+/** One output channel's row of the window's grid. */
+export type CmRow = { o: any, oi: number, row: number, gridRow: number };
+/** One input channel's column of the window's grid. */
+export type CmCol = { inp: any, ii: number, c: number, gridCol: number, gap: boolean };
+
+/** The grid rows of the window's body, below the 3 header rows: per output
+ *  a heading row where a run of outputs starts, a separator row and one row
+ *  per channel; `template` is the matching grid-template-rows (a channel
+ *  row is at least as high as a crosspoint, with or without one in it). */
+export function cmBodyRows(outputs: any[]): { heads: number[], seps: number[], starts: number[], rows: CmRow[], template: string } {
+  const heads: number[] = [], seps: number[] = [], starts: number[] = [], rows: CmRow[] = [];
+  const tracks: string[] = ["auto auto auto"];
+  let r = 4;
+  outputs.forEach((o, oi) => {
+    if (outputHeading(outputs, oi)) { heads.push(r++); tracks.push("auto"); } else heads.push(0);
+    seps.push(r++); tracks.push("auto");
+    starts.push(r);
+    const n = (o.channels || []).length;
+    if (n > 0) tracks.push("repeat(" + n + ", minmax(20px, auto))");
+    for (let row = 0; row < n; row++) rows.push({ o, oi, row, gridRow: r++ });
+  });
+  return { heads, seps, starts, rows, template: tracks.join(" ") };
+}
+
+/** The grid columns of the input channels, after `lead` label columns. */
+export function cmBodyCols(inputs: any[], lead: number): CmCol[] {
+  const out: CmCol[] = [];
+  let col = lead + 1;
+  inputs.forEach((inp, ii) => (inp.channels || []).forEach((_: any, c: number) =>
+    out.push({ inp, ii, c, gridCol: col++, gap: c === 0 && startsRun(inputs, ii) })));
+  return out;
+}
+
+/** Where each track starts (px), from the laid-out track sizes. */
+export function trackStarts(sizes: number[], gap: number): number[] {
+  let s = 0;
+  return sizes.map((x) => { const a = s; s += x + gap; return a; });
+}
+
+/** First and last index of `items` (sorted by their 1-based grid track)
+ *  whose track overlaps lo..hi px, widened by `extra` items each way;
+ *  [0, -1] when nothing is laid out yet. */
+export function visibleSlice<T>(items: T[], track: (t: T) => number, starts: number[], sizes: number[], lo: number, hi: number, extra: number): [number, number] {
+  if (items.length === 0 || starts.length === 0) return [0, -1];
+  const startOf = (i: number) => starts[track(items[i]) - 1] ?? Infinity;
+  const endOf = (i: number) => startOf(i) + (sizes[track(items[i]) - 1] ?? 0);
+  // First item ending at or after lo, last item starting at or before hi.
+  let a = 0, b = items.length;
+  while (a < b) { const m = (a + b) >> 1; if (endOf(m) < lo) a = m + 1; else b = m; }
+  const first = a;
+  a = first; b = items.length;
+  while (a < b) { const m = (a + b) >> 1; if (startOf(m) <= hi) a = m + 1; else b = m; }
+  const last = a - 1;
+  if (last < first) return [0, -1];
+  return [Math.max(0, first - extra), Math.min(items.length - 1, last + extra)];
 }

@@ -61,3 +61,21 @@ test("a reset names the description and every user tag, never tags: null", () =>
     assert.deepEqual(n.buildNotesResetPatch(res), { description: null, tags: { [U + "Studio"]: null } });
     assert.deepEqual(n.buildNotesResetPatch({ description: "x", tags: {} }), { description: null });
 });
+
+test("tags to group by: device first, node fills in, assets by kind", () => {
+    const dev = { tags: {
+        "urn:x-nmos:tag:user:Raum": ["Regie 4"],
+        "urn:x-nmos:tag:user:Leer": [],
+        "urn:x-nmos:tag:asset:manufacturer/v1.0": ["ACME"],
+        "urn:x-nmos:tag:asset:instance-id/v1.0": ["SN 1"],
+        "urn:x-nmos:tag:grouphint/v1.0": ["x:y"],
+    } };
+    const node = { tags: { "urn:x-nmos:tag:user:Raum": ["Regie 9"], "urn:x-nmos:tag:user:Rack%204": ["A", "B"] } };
+    assert.deepStrictEqual(n.groupTags(dev, node), [
+        { key: "user:Raum", label: "Raum", value: "Regie 4" },
+        { key: "asset:manufacturer", label: "Manufacturer", value: "ACME" },
+        { key: "user:Rack 4", label: "Rack 4", value: "A, B" },
+    ]);
+    assert.deepStrictEqual(n.groupTags(null, undefined), []);
+    assert.strictEqual(n.resourceNotes(node).tagText, "Raum: Regie 9\nRack 4: A, B");
+});

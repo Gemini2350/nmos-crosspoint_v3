@@ -129,7 +129,49 @@ $det-color-data:  theme('colors.blue.500');
         text-overflow: ellipsis;
     }
 
-    // IS-13 description and user tags, a line under the name (Notes.svelte).
+    // IS-13 user tags: a small mark beside the name with their number; the
+    // tags themselves show on hover (TagPill.svelte).
+    .det-tags {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        flex: 0 0 auto;
+        padding: 0 6px 0 5px;
+        border-radius: 8px;
+        font-size: 0.7rem;
+        font-weight: 600;
+        line-height: 1.35rem;
+        color: theme('colors.base-content / 55%');
+        border: 1px solid theme('colors.base-content / 18%');
+        cursor: default;
+        svg { width: 12px; height: 12px; }
+        &:hover { color: theme('colors.base-content / 90%'); border-color: theme('colors.base-content / 40%'); }
+    }
+
+    // Group by a tag: the choice in the filter bar, and the head of a group
+    // (det-node-head, with the tag's name in small capitals before the value).
+    .det-group-by {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 0 0 0 12px;
+        border-radius: 8px;
+        color: theme('colors.slate.300');
+        svg { width: 16px; height: 16px; flex: 0 0 auto; }
+        select { font-size: 0.8rem; color: inherit; padding-left: 6px; width: auto; min-width: 0; }
+        &:hover { background-color: theme('colors.base-300'); }
+    }
+    .det-tag-head-key {
+        flex: 0 0 auto;
+        font-size: 0.66rem;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        color: theme('colors.base-content / 50%');
+    }
+    .det-tag-head-none { font-style: italic; opacity: 0.7; }
+
+    // IS-13 description, a line under the name (Notes.svelte).
     // Indented to the name: head padding + chevron + gap, + dot + gap where
     // the head has a status dot.
     .det-notes {
@@ -141,6 +183,8 @@ $det-color-data:  theme('colors.blue.500');
         margin-top: -2px;
         font-size: 0.8rem;
         &.det-notes-in-group { padding-left: 38px; }
+        // In a tag group the card is nested and still has its status dot.
+        &.det-notes-in-tag { padding-left: 55px; }
         &.det-notes-node { padding-left: 49px; padding-bottom: 5px; }
     }
     .det-notes-desc {
@@ -716,7 +760,7 @@ html[data-theme="light"] {
             color: theme('colors.slate.500');
             &:hover { background-color: theme('colors.base-300'); color: theme('colors.slate.700'); }
         }
-        .det-expand-all { color: theme('colors.slate.600'); }
+        .det-expand-all, .det-group-by { color: theme('colors.slate.600'); }
         .det-sec-tx { color: theme('colors.green.600'); }
         .det-sec-rx { color: theme('colors.sky.600');   }
         .det-node-name { color: theme('colors.slate.600'); }
