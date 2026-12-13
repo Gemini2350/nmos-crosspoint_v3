@@ -4,7 +4,7 @@ import { LoggedError, SyncLog } from "./syncLog";
 import { error } from "console";
 import { matchConnections, requestCovers } from "./connectionMatch";
 import { sortDevices, sortDeviceFlows, viewRanks, placeDevices, numberBlock } from "./deviceOrder";
-import { NmosRegistryConnector } from "./nmosConnector";
+import { NmosRegistryConnector, LegsOn } from "./nmosConnector";
 import { MulticastLeaseManager, RENEW_ADDRESS } from "./multicastLeaseManager";
 import { Followed, followKey, alreadyFollowed } from "./senderFollow";
 import { DdnsService } from "./ddnsService";
@@ -16,6 +16,7 @@ import { senderCard, receiverCard, SenderCard } from "./senderCard";
 import { assetInfo, AssetInfo } from "./assetInfo";
 import { resourceNotes, buildNotesPatch, buildNotesResetPatch, groupTags, ResourceNotes, WantedNotes, GroupTag } from "./annotationNotes";
 import { senderActivationAllowed, autoActivateAllowed, SENDER_ACTIVATION_OFF } from "./senderActivation";
+import { mediaSections } from "./nmosConnectionPatch";
 import { buildChannelMapView, sortChannelMapView, outputSegments, receiverTargets, checkOutputMap, mapAction, WantedChannel, ChannelMapLookup, ChannelMapInput, ChannelMapOutput, ChannelMapSegment, ChannelMapTarget } from "./is08";
 
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -1044,6 +1045,52 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
                         let msg = "Could not auto-activate sender: " + (e && e.message ? e.message : "unknown");
                         reject({src:src,dst:dst,status:"failed", detail:{message: msg, log:""}});
                         return;
+                    }
+                }else if(autoActivate && src && src.id.startsWith("nmos_") && senderInfo && senderInfo.active === true && senderInfo.transport.startsWith("rtp")){
+                    // On already, but a leg with rtp_enabled false sends
+                    // nothing: switched on as well, and the receiver gets the
+                    // SDP with every leg. When the device does not take it, the
+                    // connect goes on with the legs that are on.
+                    let nmosId = src.id.slice(5);
+                    let on: LegsOn;
+                    try{
+                        on = await NmosRegistryConnector.instance.switchLegsOn(nmosId);
+                    }catch(e:any){
+                        // An error thrown here would leave the connect hanging.
+                        SyncLog.log("warning", "connect_crosspoint", "Could not check the legs of " + src.id + ": " + (e?.message || e));
+                        on = { legs: [], total: 0, result: null, conflict: "", logged: true };
+                    }
+                    let legNames = on.legs.map((l)=>"Leg " + (l + 1)).join(", ");
+                    // Connects to the same sender at once share one result:
+                    // the first of them writes it to the log.
+                    let first = !on.logged;
+                    on.logged = true;
+                    if(on.conflict){
+                        if(first){ SyncLog.log("warning", "connect_crosspoint", "Not switching on " + legNames + " of " + src.id + " — " + on.conflict); }
+                    }else if(on.result && !on.result.ok){
+                        if(first){ SyncLog.log("warning", "connect_crosspoint", "Could not switch on " + legNames + " of " + src.id + ": " + on.result.message + " — connecting with the legs that are on."); }
+                    }else if(on.result){
+                        if(first){ SyncLog.log("info", "connect_crosspoint", "Switched on " + legNames + " (rtp_enabled) of " + src.id + " before connect."); }
+                        // Its SDP lists a leg once it sends on it: wait for
+                        // one media section per leg, as for an activation.
+                        let legCount = on.total;
+                        let freshInfo: CrosspointConnectionSenderInfo | null = null;
+                        const deadline = Date.now() + 4000;
+                        while(Date.now() < deadline){
+                            await sleep(300);
+                            try{
+                                freshInfo = await NmosRegistryConnector.instance.connectionGetSenderInfo(nmosId);
+                            }catch(e){ freshInfo = null; }
+                            if(freshInfo && !freshInfo.error && mediaSections(freshInfo.manifestFile) >= legCount){
+                                break;
+                            }
+                        }
+                        if(freshInfo && !freshInfo.error){
+                            if(mediaSections(freshInfo.manifestFile) < legCount){
+                                SyncLog.log("warning", "connect_crosspoint", "Switched on " + legNames + " of " + src.id + ", but its SDP lists " + mediaSections(freshInfo.manifestFile) + " of " + legCount + " legs after 4s -- patching with what we have.");
+                            }
+                            senderInfo = freshInfo;
+                        }
                     }
                 }
 

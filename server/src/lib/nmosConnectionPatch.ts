@@ -161,6 +161,26 @@ export function buildSenderEnablePatch(transport: string, legCount: number, disa
     return patch;
 }
 
+/**
+ * The legs of a sender that is on but sends nothing on them: master_enable
+ * true in its IS-05 /active, rtp_enabled false on the leg. Auto-Activate
+ * Sender switches them on before a connect, with the on switch's PATCH. []
+ * when there is nothing to switch: not RTP, off as a whole (the activation
+ * does that), or every leg on.
+ */
+export function legsSwitchedOff(transport: string, active: any): number[] {
+    if (!transportKind(transport).startsWith("rtp")) return [];
+    if (active?.master_enable !== true || !Array.isArray(active.transport_params)) return [];
+    const off: number[] = [];
+    active.transport_params.forEach((tp: any, i: number) => { if (tp?.rtp_enabled === false) off.push(i); });
+    return off;
+}
+
+/** How many media sections (m= lines) an SDP has, one per RTP leg. */
+export function mediaSections(sdp: string): number {
+    return typeof sdp === "string" ? (sdp.match(/^m=/gm) || []).length : 0;
+}
+
 /** How switching a sender or receiver on or off went, for the page's message. */
 export interface ActivationResult {
     ok: boolean;

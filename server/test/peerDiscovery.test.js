@@ -113,7 +113,13 @@ function sink(over = {}) {
     return s;
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 150));
+// Until every Node API read has finished (a fixed wait was too short for six
+// reads on a busy machine right after tsc).
+const settle = async (pd) => {
+    const end = Date.now() + 5000;
+    do { await new Promise((r) => setTimeout(r, 20)); }
+    while ((pd.running > 0 || pd.waiting.length > 0) && Date.now() < end);
+};
 
 test("reads a Node, re-reads only what changed, forgets it on goodbye", async (t) => {
     const api = nodeApi();
@@ -128,7 +134,7 @@ test("reads a Node, re-reads only what changed, forgets it on goodbye", async (t
     assert.equal(s.queries, 1);
 
     pd.announced("test._nmos-node._tcp.local", "127.0.0.1", port, TXT);
-    await settle();
+    await settle(pd);
     assert.equal(api.hits.length, 6);
     const src = "p2p:127.0.0.1:" + port;
     assert.equal(s.state.nodes[api.id(1)]._sourceRegistry, src);
@@ -138,7 +144,7 @@ test("reads a Node, re-reads only what changed, forgets it on goodbye", async (t
     api.data.senders.push({ id: api.id(6), device_id: api.id(2), label: "S2", version: "1:0" });
     api.hits.length = 0;
     pd.txtUpdated("test._nmos-node._tcp.local", { ...TXT, ver_snd: "1" });
-    await settle();
+    await settle(pd);
     assert.deepEqual(api.hits, ["/x-nmos/node/v1.3/senders"]);
     assert.equal(Object.keys(s.state.senders).length, 2);
     // only the new sender is passed on: the old one has the same version
@@ -147,13 +153,13 @@ test("reads a Node, re-reads only what changed, forgets it on goodbye", async (t
     // the same announcement again reads nothing
     api.hits.length = 0;
     pd.announced("test._nmos-node._tcp.local", "127.0.0.1", port, { ...TXT, ver_snd: "1" });
-    await settle();
+    await settle(pd);
     assert.deepEqual(api.hits, []);
 
     // a sender removed on the Node goes here too
     api.data.senders.shift();
     pd.txtUpdated("TEST._nmos-node._tcp.local.", { ...TXT, ver_snd: "2" });
-    await settle();
+    await settle(pd);
     assert.deepEqual(Object.keys(s.state.senders), [api.id(6)]);
 
     pd.goodbye("test._nmos-node._tcp.local");
@@ -172,7 +178,7 @@ test("a connected registry stops peer-to-peer and keeps the data for its re-sync
     pd.startedAt = Date.now() - p.START_GRACE_MS;
     pd.evaluate();
     pd.announced("n2._nmos-node._tcp.local", "127.0.0.1", port, TXT);
-    await settle();
+    await settle(pd);
     assert.equal(Object.keys(s.state.nodes).length, 1);
 
     s.registry = true;
@@ -183,7 +189,7 @@ test("a connected registry stops peer-to-peer and keeps the data for its re-sync
     // announcements are ignored now: nothing is read
     api.hits.length = 0;
     pd.announced("n2._nmos-node._tcp.local", "127.0.0.1", port, { ...TXT, ver_snd: "9" });
-    await settle();
+    await settle(pd);
     assert.deepEqual(api.hits, []);
 
     // registry lost a minute later: peer-to-peer still waits the longer
@@ -211,7 +217,7 @@ test("switched off in Setup, what was read goes at once", async (t) => {
     // our own virtual Node is fed in directly
     assert.equal(s.state.senders["local-snd"]._sourceRegistry, p.LOCAL_SOURCE);
     pd.announced("n3._nmos-node._tcp.local", "127.0.0.1", port, TXT);
-    await settle();
+    await settle(pd);
     s.on = false;
     pd.evaluate();
     assert.equal(pd.active, false);
@@ -228,7 +234,7 @@ test("a Node that withdraws its ver_ records is forgotten", async (t) => {
     pd.startedAt = Date.now() - p.START_GRACE_MS;
     pd.evaluate();
     pd.announced("n4._nmos-node._tcp.local", "127.0.0.1", port, TXT);
-    await settle();
+    await settle(pd);
     pd.announced("n4._nmos-node._tcp.local", "127.0.0.1", port, { api_ver: "v1.3", api_proto: "http", api_auth: "false" });
     assert.equal(Object.keys(s.state.nodes).length, 0);
     s.on = false; pd.evaluate();

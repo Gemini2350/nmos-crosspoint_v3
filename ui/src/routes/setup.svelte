@@ -1287,6 +1287,9 @@
           currently <em>inactive</em> (<code>master_enable&nbsp;=&nbsp;false</code>), automatically
           PATCH that sender active first, wait for it to (re)publish its SDP,
           and only then patch the receiver.</p>
+          <p>A sender that is active but has a leg switched off
+          (<code>rtp_enabled&nbsp;=&nbsp;false</code>) gets every leg switched on the same
+          way; when its device refuses, the connection is made with the legs that are on.</p>
           <p>On by default. Switch it off when senders are activated through a separate
           workflow and a click on the matrix must not put one on air. Refused when the
           sender's multicast is already in use by another active sender.</p>

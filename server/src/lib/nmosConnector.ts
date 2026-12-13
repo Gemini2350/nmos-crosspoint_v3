@@ -28,7 +28,7 @@ import * as jsonpatch from 'fast-json-patch';
 
 import * as sdpTransform from 'sdp-transform';
 import { CrosspointAbstraction, CrosspointConnectionSenderInfo } from "./crosspointAbstraction";
-import { MxlEndpoint, SR_CTRL_TYPES, TRANSPORT_MXL, selectControlHrefs, transportKind, joinHref, mxlEndpointFromActive, resolvedMxlEndpoint, buildMxlReceiverPatch, buildDisconnectPatch, buildRtpTransportParams, buildSenderEnablePatch, legCountOf, ActivationResult, masterEnableRefused, usesMulticastLease, hasRtpDestination, isIs07Kind, is07EndpointFromActive, buildIs07ReceiverPatch } from "./nmosConnectionPatch";
+import { MxlEndpoint, SR_CTRL_TYPES, TRANSPORT_MXL, selectControlHrefs, transportKind, joinHref, mxlEndpointFromActive, resolvedMxlEndpoint, buildMxlReceiverPatch, buildDisconnectPatch, buildRtpTransportParams, buildSenderEnablePatch, legCountOf, legsSwitchedOff, ActivationResult, masterEnableRefused, usesMulticastLease, hasRtpDestination, isIs07Kind, is07EndpointFromActive, buildIs07ReceiverPatch } from "./nmosConnectionPatch";
 import { MulticastLeaseManager, RENEW_ADDRESS } from "./multicastLeaseManager";
 import { sameStream } from "./senderAlias";
 import { LeaseRetryGate } from "./leaseRetry";
@@ -39,6 +39,15 @@ import { MxlSenderSeen, MxlRetry, mxlSenderStep, mxlPendingFollow, mxlRepatchTar
 const fs = require("fs");
 
 
+
+/** What Auto-Activate Sender did to the legs of a sender that was on. */
+export interface LegsOn {
+    legs: number[];                  // legs that were off, [] = nothing to do
+    total: number;                   // legs the sender has
+    result: ActivationResult|null;   // the PATCH, null = none sent
+    conflict: string;                // why none was sent
+    logged?: boolean;                // a connect has written it to the log
+}
 
 export class NmosRegistryConnector {
     private logReset = true;
@@ -2064,15 +2073,17 @@ export class NmosRegistryConnector {
         return sameStream(this.nmosState.senders[aId], this.nmosState.senders[bId]);
     }
 
-    findMulticastConflict(senderId:string): { id:string, label:string, leg:number, multicast:string } | null {
+    findMulticastConflict(senderId:string, legs?:number[]): { id:string, label:string, leg:number, multicast:string } | null {
         try{
             let activeData:any = (this.nmosState as any).senderActiveData?.[senderId];
             if(!activeData || !Array.isArray(activeData.transport_params)){
                 return null;
             }
-            // Build the list of multicasts we want to claim, per leg index.
+            // Build the list of multicasts we want to claim, per leg index
+            // (only those in `legs` when given).
             let ourLegs: Array<{ index:number, ip:string }> = [];
             activeData.transport_params.forEach((tp:any, index:number)=>{
+                if(legs && !legs.includes(index)){ return; }
                 if(tp && typeof tp.destination_ip === "string" && tp.destination_ip){
                     ourLegs.push({ index, ip: tp.destination_ip });
                 }
@@ -2485,6 +2496,52 @@ export class NmosRegistryConnector {
 
 
     /**
+     * Auto-Activate Sender for a sender that is on already: master_enable
+     * true, but a leg with rtp_enabled false sends nothing. Its /active is read
+     * fresh -- a leg switched off does not change the sender in IS-04, so the
+     * copy kept here may be old -- and when a leg is off, the sender gets the
+     * on switch's PATCH (master_enable true, rtp_enabled true on every leg).
+     * Connects to one sender at the same time share the read and the PATCH.
+     * `legs` = the legs that were off ([] = nothing to do), `total` = how many
+     * it has, `result` = how the PATCH went (null = none sent), `conflict` =
+     * why not sent.
+     */
+    switchLegsOn(senderId:string): Promise<LegsOn> {
+        const running = this.legsOn.get(senderId);
+        if(running){ return running; }
+        const run = (async () => {
+            const none: LegsOn = { legs: [], total: 0, result: null, conflict: "" };
+            const sender = this.nmosState.senders[senderId];
+            if(!sender || !transportKind(sender.transport).startsWith("rtp")){ return none; }
+            if(!(await this.refreshSenderActive(senderId, "connect_crosspoint"))){ return none; }
+            const active = (this.nmosState as any).senderActiveData?.[senderId];
+            const legs = legsSwitchedOff(sender.transport, active);
+            if(legs.length === 0){ return none; }
+            const total = active.transport_params.length;
+            // A leg switched on must not send to a group another active
+            // sender uses on that leg, as for an inactive sender.
+            const clash = this.findMulticastConflict(senderId, legs);
+            if(clash){
+                return { legs, total, result: null, conflict: "Multicast " + clash.multicast + " (Leg " + (clash.leg + 1) + ") is already in use by sender: " + clash.label };
+            }
+            const result = await this.enableFlow(senderId, false);
+            if(result.ok){
+                // The device may not report a leg switched on in IS-04; read
+                // /active again, so the pages show the legs as they are now.
+                if(await this.refreshSenderActive(senderId, "connect_crosspoint")){
+                    this.scheduleSyncNmos();
+                    this.updateCrosspoint();
+                }
+            }
+            return { legs, total, result, conflict: "" };
+        })().finally(() => { this.legsOn.delete(senderId); });
+        this.legsOn.set(senderId, run);
+        return run;
+    }
+    private legsOn: Map<string, Promise<LegsOn>> = new Map();
+
+
+    /**
      * Toggle a receiver's master_enable flag. Used by the Details page
      * to activate / deactivate a receiver without changing its current
      * sender subscription (sender_id and transport_file stay in place).
@@ -2880,7 +2937,7 @@ export class NmosRegistryConnector {
      *
      * Returns true if the active data was successfully updated.
      */
-    private async refreshSenderActive(senderId:string): Promise<boolean> {
+    private async refreshSenderActive(senderId:string, topic = "Multicast Lease"): Promise<boolean> {
         try{
             let sender = this.nmosState.senders[senderId];
             if(!sender){ return false; }
@@ -2905,7 +2962,7 @@ export class NmosRegistryConnector {
                     this.nmosState.senderActiveData[senderId] = response.data;
                     return true;
                 }catch(e:any){
-                    SyncLog.log("warn", "Multicast Lease", "refreshSenderActive failed for " + senderId + " via " + t.type + ": " + (e?.message || e));
+                    SyncLog.log("warn", topic, "refreshSenderActive failed for " + senderId + " via " + t.type + ": " + (e?.message || e));
                     // Don't return — try the other version before giving up
                 }
             }

@@ -143,3 +143,31 @@ test("a device that says 200 but keeps master_enable did not switch", () => {
     assert.match(p.masterEnableRefused(false, { master_enable: true }), /still true/);
     for (const r of [undefined, null, {}, { master_enable: null }]) assert.equal(p.masterEnableRefused(false, r), "");
 });
+
+test("a sender that is on with a leg switched off has that leg to switch on", () => {
+    const rtp = "urn:x-nmos:transport:rtp.mcast";
+    const active = (master, ...legs) => ({ master_enable: master, transport_params: legs.map((on) => ({ rtp_enabled: on, destination_ip: "239.1.1.1" })) });
+    assert.deepEqual(p.legsSwitchedOff(rtp, active(true, true, false)), [1]);
+    assert.deepEqual(p.legsSwitchedOff(rtp, active(true, false, false)), [0, 1]);
+    assert.deepEqual(p.legsSwitchedOff("urn:x-nmos:transport:rtp", active(true, false)), [0]);
+    // every leg on, nothing to do
+    assert.deepEqual(p.legsSwitchedOff(rtp, active(true, true, true)), []);
+    // off as a whole: the activation switches the legs on with master_enable
+    assert.deepEqual(p.legsSwitchedOff(rtp, active(false, true, false)), []);
+    // rtp_enabled missing is not "off"
+    assert.deepEqual(p.legsSwitchedOff(rtp, { master_enable: true, transport_params: [{}, { rtp_enabled: false }] }), [1]);
+    // not read, or not RTP: rtp_enabled is not one of its parameters
+    assert.deepEqual(p.legsSwitchedOff(rtp, undefined), []);
+    assert.deepEqual(p.legsSwitchedOff(p.TRANSPORT_MXL, active(true, false)), []);
+    assert.deepEqual(p.legsSwitchedOff("urn:x-nmos:transport:websocket", active(true, false)), []);
+});
+
+test("an SDP has one media section per leg", () => {
+    const head = "v=0\r\no=- 1 1 IN IP4 10.0.0.1\r\ns=x\r\nt=0 0\r\n";
+    const media = (ip) => "m=audio 5004 RTP/AVP 97\r\nc=IN IP4 " + ip + "/32\r\na=rtpmap:97 L24/48000/2\r\n";
+    assert.equal(p.mediaSections(head), 0);
+    assert.equal(p.mediaSections(head + media("239.1.1.1")), 1);
+    assert.equal(p.mediaSections(head + "a=group:DUP primary secondary\r\n" + media("239.1.1.1") + media("239.2.1.1")), 2);
+    assert.equal(p.mediaSections("v=0\nm=video 5004 RTP/AVP 96\nm=video 5006 RTP/AVP 96\n"), 2);
+    assert.equal(p.mediaSections(undefined), 0);
+});
