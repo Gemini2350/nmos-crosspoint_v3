@@ -41,16 +41,10 @@
             display: flex;
             flex-direction: column;
             gap: 2px;
-            // Position the counter box between the two extremes we tried
-            // earlier: the original (`translateX(-10px)` + `margin-left:0.3rem`)
-            // pulled it noticeably left of the icon column; removing the
-            // transform entirely with `margin-left:0.5rem` pushed it
-            // noticeably right. Midway: `margin-left:0.4rem` plus a small
-            // `translateX(-5px)` lands ~1–2 px right of zero — visually
-            // centred under the icon column below.
-            margin: 0.55rem 0.35rem 0.4rem 0.4rem;
-            padding: 7px 8px;
-            transform: translateX(-5px);
+            // As wide as the menu tiles below it (the nav's own padding is
+            // the margin): narrower, 3-digit counts ran out of the box.
+            margin: 0.55rem 0 0.4rem 0;
+            padding: 7px 6px;
             background-color: theme('colors.base-300');
             border-radius: 8px;
             // Finer typography — slightly smaller, lighter weight, and
@@ -62,15 +56,20 @@
         }
         .nav-counter-row {
             display: flex;
-            align-items: baseline;
-            gap: 6px;
-            padding: 1px 2px;
+            align-items: center;
+            gap: 4px;
+            padding: 1px 0;
+            // A fixed height: the box keeps its size when the numbers
+            // switch to smaller type.
+            height: 17px;
+            line-height: 15px;
             border-radius: 4px;
             font-family: 'Roboto Mono', monospace;
         }
         .nav-counter-label {
             // Fixed slot for "Dev" / "TX" / "RX" so the values line up.
-            min-width: 26px;
+            min-width: 20px;
+            font-size: 0.68rem;
             text-align: left;
             font-weight: 500;
             letter-spacing: 0.02em;
@@ -79,7 +78,11 @@
         .nav-counter-value {
             text-align: left;
             font-weight: 500;
+            white-space: nowrap;
         }
+        // Longer than "99/99", and longer than "999/999" (App.svelte).
+        .nav-counter-mid  .nav-counter-value { font-size: 0.7rem; }
+        .nav-counter-long .nav-counter-value { font-size: 0.6rem; }
         // Colour states — green = all present, amber = some missing,
         // red = none online, neutral = nothing known yet.
         .nav-counter-row-success { color: theme('colors.success'); }

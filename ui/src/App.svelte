@@ -108,6 +108,14 @@
       if(avail === 0)    return "nav-counter-row-error";
       return "nav-counter-row-warn";
     }
+    // Numbers longer than "99/99" take a step smaller type (longer than
+    // "999/999" one more) so they stay inside the box; one size for all three
+    // rows, so they line up.
+    $: counterLen = Math.max(
+      (countAvailDev + "/" + countTotalDev).length,
+      (countAvailTx + "/" + countTotalTx).length,
+      (countAvailRx + "/" + countTotalRx).length);
+    $: counterSize = counterLen > 7 ? "nav-counter-long" : counterLen > 5 ? "nav-counter-mid" : "";
 
     onDestroy(() => {
       uiConfigSync.unsubscribe();
@@ -226,7 +234,7 @@
            current online/total numbers are visible from every page. The
            tooltip anchors to the LEFT edge of the counter so it doesn't
            fly off the right side of the browser. -->
-      <div class="nav-counter"
+      <div class="nav-counter {counterSize}"
            use:menu.tooltip
            data-tooltip-position="left,middle"
            data-tooltip="Online / total known — Devices · Senders · Receivers">
