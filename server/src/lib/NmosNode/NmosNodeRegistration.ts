@@ -19,10 +19,11 @@
  *                       down before bringing the new one up.
  *
  * Where it registers (registryBase): a registration API of its own when
- * settings.virtualNode.registration says so (a registry whose query and
- * registration APIs differ), else the registry the crosspoint uses — the
- * static one, else the one discovered. When that target changes, the
- * resources move: deleted at the old registry, posted at the new one.
+ * settings.virtualNode.registration says so, else the static registry, else
+ * the Registration API the network announces (DNS-SD _nmos-register._tcp,
+ * which may sit elsewhere than the Query API the crosspoint reads from).
+ * When that target changes, the resources move: deleted at the old
+ * registry, posted at the new one.
  *
  * On 404 from a heartbeat we treat the Node as forgotten by the registry
  * and re-POST everything from scratch.
@@ -67,9 +68,9 @@ export class NmosNodeRegistration {
     private registeredAt = "";
     private heartbeatFailed = false;
 
-    /** The registry the crosspoint uses (set by server.ts), for the
-     *  "registry" mode when no static registry is configured. */
-    public registrySource: () => { ip: string, port: number } | null = () => null;
+    /** The Registration API the network announces (set by server.ts), for
+     *  the "registry" mode when no static registry is configured. */
+    public registrationSource: () => { ip: string, port: number } | null = () => null;
 
     /** Shown on the Setup page: where the Node registers and how that went. */
     public status: { target: string, state: "off" | "registered" | "error" | "none", error: string, devices: number, senders: number } =
@@ -93,7 +94,7 @@ export class NmosNodeRegistration {
             let list = this.settings?.staticNmosRegistries;
             let r = Array.isArray(list) ? list[0] : null;
             if(r && r.ip && r.port) return httpBase(r.ip, r.port);
-            let cur = this.registrySource();
+            let cur = this.registrationSource();
             if(cur && cur.ip && cur.port) return httpBase(cur.ip, cur.port);
         }catch(e){}
         return "";

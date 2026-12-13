@@ -235,8 +235,9 @@ try{
 // to come up first — that way, the registry's WS push reflecting our own
 // just-registered Node lands cleanly in nmosState without racing.
 const nmosNodeRegistration = new NmosNodeRegistration(settings);
-// "The registry above" without a static one: the one the crosspoint found.
-nmosNodeRegistration.registrySource = () => NmosRegistryConnector.instance?.currentRegistry() || null;
+// "The registry above" without a static one: the Registration API the
+// network announces (not the Query API the crosspoint reads from).
+nmosNodeRegistration.registrationSource = () => NmosRegistryConnector.instance?.currentRegistrationApi() || null;
 setTimeout(async () => {
     try {
         // Ask the kernel which local IP it would use to reach the registry
@@ -529,8 +530,8 @@ function getSetupConfigState() {
         enabled:  virtualNodeCfg.enabled === true,
         deviceId: (typeof virtualNodeCfg.deviceId === "string") ? virtualNodeCfg.deviceId : "",
         nodeId:   (typeof virtualNodeCfg.nodeId   === "string") ? virtualNodeCfg.nodeId   : "",
-        // Where it registers: "registry" (the one the crosspoint uses) or
-        // "custom" (a registration API of its own).
+        // Where it registers: "registry" (the static registry, else the
+        // announced Registration API) or "custom" (a registration API of its own).
         registration: normaliseRegistration(virtualNodeCfg.registration),
         // The registry "registry" means, as "host:port"; "" while none.
         registryTarget: "",

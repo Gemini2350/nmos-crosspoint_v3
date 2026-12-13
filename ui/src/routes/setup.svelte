@@ -344,7 +344,7 @@
           // Only overwrite the form when the user hasn't started editing.
           if(!dirty){
             formIp   = obj.registry.ip || "";
-            formPort = ""+(obj.registry.port || 80);
+            formPort = staticPort(obj.registry);
             formGmid = obj.acceptableGmid || "";
             formProfiles = Array.isArray(obj.vendorProfiles) ? obj.vendorProfiles.map((p:any) => ({...p})) : [];
             loadVirtualForm(obj);
@@ -457,7 +457,7 @@
 
     function resetForm(){
       formIp   = serverState.registry.ip || "";
-      formPort = ""+(serverState.registry.port || 80);
+      formPort = staticPort(serverState.registry);
       formGmid = serverState.acceptableGmid || "";
       formProfiles = Array.isArray(serverState.vendorProfiles) ? serverState.vendorProfiles.map((p:any)=>({...p})) : [];
       loadVirtualForm(serverState);
@@ -494,11 +494,20 @@
       saveError = "";
     }
 
+    // The port belongs to the static IP. Without one the registry is
+    // discovered, and the port field stays empty: it was shown (and checked)
+    // even then, so a port once set and cleared again kept the form from
+    // saving.
+    function staticPort(r:any):string{
+      return r && r.ip ? ""+(r.port || 80) : "";
+    }
+
     function save(){
       saveError = "";
 
+      let staticIp = formIp.trim();
       let port = parseInt(formPort);
-      if(isNaN(port) || port <= 0 || port > 65535){
+      if(staticIp && (isNaN(port) || port <= 0 || port > 65535)){
         fail("registry", "Port must be between 1 and 65535.");
         return;
       }
@@ -556,7 +565,7 @@
       }
 
       let payload:any = {
-        registry: { ip: formIp.trim(), port: port },
+        registry: staticIp ? { ip: staticIp, port: port } : { ip: "" },
         acceptableGmid: formGmid.trim(),
         vendorProfiles: formProfiles,
         virtualDevices: formVirtualDevices.map(d => ({ key: d.key, name: d.name })),
@@ -1082,8 +1091,10 @@
         <h3>NMOS Registry</h3>
         <HelpTip label="About the NMOS registry">
           <p>How the server finds the NMOS registry. With discovery enabled it first
-          queries the DNS search domain for unicast DNS-SD records
-          (<code>_nmos-register._tcp</code>) and falls back to mDNS when nothing is found.</p>
+          queries the DNS search domain for unicast DNS-SD records of the Query API
+          (<code>_nmos-query._tcp</code>) and falls back to mDNS when nothing is found.
+          It uses an announced API only when its TXT records say http, no authorization
+          and a version it reads; the priority comes from TXT <code>pri</code>.</p>
           <p>A static IP entered below always wins over any discovered registry.
           Leave the IP empty to rely on discovery alone.</p>
         </HelpTip>
@@ -1115,13 +1126,14 @@
       </div>
       <div class="setup-form">
         <label class="setup-field">
-          <span class="setup-label">Registry IP (static, overrides discovery)</span>
+          <span class="setup-label">Query API IP (static, overrides discovery)</span>
           <input type="text" class="input input-bordered" placeholder="10.0.0.1"
                  bind:value={formIp} on:input={markDirty} />
         </label>
         <label class="setup-field setup-field-narrow">
           <span class="setup-label">Port</span>
           <input type="number" class="input input-bordered" min="1" max="65535"
+                 placeholder={formIp.trim() ? "8010" : ""}
                  bind:value={formPort} on:input={markDirty} />
         </label>
       </div>
@@ -1612,8 +1624,9 @@
           NMOS-aware controller on the network, not just here.</p>
           <p>The senders sit on <strong>devices</strong> of that Node; make as many as you like and
           move a sender to another device with its Device field.</p>
-          <p>The Node registers at the registry above, or at a registration API of its own when the
-          registry's query and registration API listen on different addresses or ports. Heartbeats keep
+          <p>The Node registers at the registry above: at the static IP, or else at the Registration API
+          the network announces (<code>_nmos-register._tcp</code>), which may listen on another address
+          or port than the Query API. Or at a registration API of its own. Heartbeats keep
           it alive; switching registries deregisters at the old one cleanly. The toggle turns this Node
           on and off; switched off, the devices and senders stay saved.</p>
           <p>Each sender keeps the same UUID across restarts, so receivers stay bound. The destination IP
@@ -1641,11 +1654,11 @@
         <label>
           <input type="radio" class="radio radio-sm" value="registry" bind:group={formVirtualRegMode} on:change={markDirty} />
           <span>The registry above
-            {#if serverState.virtualNode?.registryTarget}<code>{serverState.virtualNode.registryTarget}</code>{:else}(none connected yet){/if}</span>
+            {#if serverState.virtualNode?.registryTarget}<code>{serverState.virtualNode.registryTarget}</code>{:else}(none announced yet){/if}</span>
         </label>
         <label>
           <input type="radio" class="radio radio-sm" value="custom" bind:group={formVirtualRegMode} on:change={markDirty} />
-          <span>Another registration API (when the registry's query and registration API differ)</span>
+          <span>Another registration API (when the static registry's query and registration API differ)</span>
         </label>
       </div>
       {#if formVirtualRegMode === "custom"}
@@ -1675,7 +1688,7 @@
               <span>registration failed: {virtualStatus.error}</span>
             {:else if virtualStatus.state === "none"}
               <span class="setup-dot setup-dot-warning"></span>
-              <span>No registry to register at yet — it registers as soon as one is connected.</span>
+              <span>No registration API yet — it registers as soon as one is announced or a static registry is set.</span>
             {/if}
           </div>
         </div>

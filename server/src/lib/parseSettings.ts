@@ -277,8 +277,8 @@ export function parseSettings(settings:any){
     }
 
     // ----- Registry discovery (unicast DNS-SD) -----
-    // Default ON: query the DNS search domain for _nmos-register._tcp
-    // records before falling back to mDNS. A static registry IP always
+    // Default ON: query the DNS search domain for _nmos-query._tcp (and
+    // _nmos-register._tcp for the virtual Node) before falling back to mDNS. A static registry IP always
     // wins over any discovered one. `domain` overrides the search domain
     // taken from the system resolver.
     if(!settings.registryDiscovery || typeof settings.registryDiscovery !== "object"){

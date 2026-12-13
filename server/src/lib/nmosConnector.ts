@@ -19,6 +19,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { LoggedError, SyncLog } from "./syncLog";
 
 import {MdnsService} from "./mdnsService"
+import { QUERY_SERVICES, REGISTER_SERVICES, parseTxt, readAnnouncement, pickApi, FoundApi } from "./registryDiscovery";
 
 import * as jsonpatch from 'fast-json-patch';
 
@@ -167,38 +168,103 @@ export class NmosRegistryConnector {
             this.mdnsQuery();
         }, 20000);
 
+        // mDNS answers: per announced instance (PTR) its SRV, TXT and A
+        // record, from the answers or the additional records.
         MdnsService.registerHook((response) => {
-            response.answers.forEach((answer) => {
-                
-                if (answer.name == "_nmos-registration._tcp.local") {
-                    let registry: NmosRegistry = { ip: "0.0.0.0", port: 0, priority: 1000, source: "mdns", domain: "" };
-                    response.additionals.forEach((element) => {
-                        if (element.type == "A") {
-                            registry.ip = element.data;
-                        }
-                        if (element.type == "SRV") {
-                            registry.port = element.data.port;
-                            registry.domain = element.data.target;
-                        }
-                    });
-                    if (registry.port != 0 && registry.ip != "0.0.0.0") {
-                        this.offerMdnsRegistry(registry);
-                    }
+            try{
+                const records: any[] = [...(response?.answers || []), ...(response?.additionals || [])];
+                const same = (a: any, b: any) => ("" + a).toLowerCase().replace(/\.$/, "") === ("" + b).toLowerCase().replace(/\.$/, "");
+                for (const ptr of records) {
+                    if (ptr?.type !== "PTR") continue;
+                    const service = ("" + ptr.name).replace(/\.local\.?$/i, "");
+                    const kind = QUERY_SERVICES.includes(service) ? "query" : REGISTER_SERVICES.includes(service) ? "register" : "";
+                    if (!kind) continue;
+                    const instance = ptr.data;
+                    const srv = records.find((r) => r?.type === "SRV" && same(r.name, instance));
+                    if (!srv || !srv.data?.port) continue;
+                    const a = records.find((r) => r?.type === "A" && same(r.name, srv.data.target));
+                    if (!a || !a.data) continue;
+                    const txt = records.find((r) => r?.type === "TXT" && same(r.name, instance));
+                    this.announced(kind, "mDNS " + instance, a.data, srv.data.port, parseTxt(txt ? txt.data : []), "mdns", "");
                 }
-            });
+            }catch(e){}
         });
     }
 
     private mdnsQuery() {
         MdnsService.query({
-            questions: [
-                {
-                    name: "_nmos-registration._tcp.local",
-                    type: "PTR",
-                    class: "IN",
-                },
-            ],
+            questions: [...QUERY_SERVICES, ...REGISTER_SERVICES].map((svc) => ({ name: svc + ".local", type: "PTR", class: "IN" })),
         });
+    }
+
+    // ---- What the registry announces ------------------------------------
+    // IS-04 Discovery, Registered Operation: the crosspoint reads from the
+    // Query API (_nmos-query._tcp); the virtual Node registers at the
+    // Registration API (_nmos-register._tcp, _nmos-registration._tcp for
+    // v1.2 and earlier). They may sit on different hosts and ports. Each
+    // announcement says by TXT which versions, protocol and authorization
+    // the API has, and its priority.
+
+    // Registration APIs found, by source and endpoint. An entry that is not
+    // announced again within REGISTRATION_MAX_AGE_MS is gone (two missed
+    // unicast passes at the 60 s rhythm, several mDNS rounds).
+    private registrationApis: Map<string, FoundApi> = new Map();
+    private static readonly REGISTRATION_MAX_AGE_MS = 150000;
+    private lastRegistrationApi = "";
+    // Announcements we cannot use, logged once each.
+    private skippedAnnouncements: Set<string> = new Set();
+
+    /** One announced API: checked against its TXT records and handed on —
+     *  a Query API to addRegistry(), a Registration API to the list the
+     *  virtual Node picks from. */
+    private announced(kind: "query" | "register", name: string, ip: string, port: number, txt: { [k: string]: string }, source: "mdns" | "dnssd", domain: string){
+        // The Query API in every version we can read; the Registration API in
+        // the one the virtual Node registers with.
+        const wanted = kind === "query" ? (this.registryVersionList || []) : ["v1.3"];
+        const ann = readAnnouncement(txt, wanted);
+        const what = (kind === "query" ? "Query API" : "Registration API") + " " + name + " (" + ip + ":" + port + ")";
+        if (!ann.ok) {
+            const key = what + " " + ann.why;
+            if (!this.skippedAnnouncements.has(key)) {
+                this.skippedAnnouncements.add(key);
+                SyncLog.log(ann.fault ? "warning" : "info", "NMOS Settings", "Not using " + what + ": " + ann.why + ".");
+            }
+            return;
+        }
+        if (kind === "query") {
+            const registry: NmosRegistry = { ip, port, priority: ann.pri, source, domain };
+            if (source === "mdns") this.offerMdnsRegistry(registry);
+            else this.addRegistry(registry);
+            return;
+        }
+        const key = source + " " + ip + ":" + port;
+        const prev = this.registrationApis.get(key);
+        this.registrationApis.set(key, { ip, port, priority: ann.pri, source, domain, seen: Date.now() });
+        if (!prev || prev.priority !== ann.pri) this.currentRegistrationApi();
+    }
+
+    /** The DNS server did not answer: the Registration APIs found in
+     *  `domain` count as still announced. */
+    private keepRegistrationApis(source: "dnssd", domain: string){
+        const now = Date.now();
+        for(const api of Array.from(this.registrationApis.values())){
+            if(api.source === source && api.domain === domain) api.seen = now;
+        }
+    }
+
+    /** Where the virtual Node registers when it uses what the network
+     *  announces: of the Registration APIs found, the one of the best source
+     *  with the lowest TXT pri. A change is logged. */
+    public currentRegistrationApi(): { ip: string, port: number, source: string } | null {
+        const best = pickApi(this.registrationApis, Date.now(), NmosRegistryConnector.REGISTRATION_MAX_AGE_MS);
+        const now = best ? best.source + " " + best.ip + ":" + best.port : "";
+        if (now !== this.lastRegistrationApi) {
+            this.lastRegistrationApi = now;
+            SyncLog.log("info", "NMOS Settings", best
+                ? "Registration API announced (" + best.source + "): " + best.ip + ":" + best.port + ", pri " + best.priority + "."
+                : "No Registration API announced any more.");
+        }
+        return best ? { ip: best.ip, port: best.port, source: best.source } : null;
     }
 
     // ---- mDNS waits for unicast -------------------------------------------
@@ -305,8 +371,10 @@ export class NmosRegistryConnector {
     }
 
     /** Unicast DNS-SD (RFC 6763 over normal DNS): PTR on
-     *  _nmos-register._tcp.<domain> (v1.3; plus the deprecated
-     *  _nmos-registration._tcp name) → SRV per instance → A record. */
+     *  _nmos-query._tcp.<domain> for the Query API, and on
+     *  _nmos-register._tcp.<domain> (plus the deprecated
+     *  _nmos-registration._tcp name) for the Registration API → SRV and TXT
+     *  per instance → A record. */
     private dnssdQuery(): Promise<void> {
         // One pass at a time: with the 10 s re-check on mDNS a slow DNS
         // server would otherwise stack overlapping passes. A caller arriving
@@ -339,33 +407,43 @@ export class NmosRegistryConnector {
             }
             return;
         }
-        const services = ["_nmos-register._tcp.", "_nmos-registration._tcp."];
+        const services: Array<["query" | "register", string]> = [
+            ...QUERY_SERVICES.map((svc): ["query", string] => ["query", svc]),
+            ...REGISTER_SERVICES.map((svc): ["register", string] => ["register", svc]),
+        ];
         for(const domain of domains){
-            for(const svc of services){
+            for(const [kind, svc] of services){
                 let instances: string[] = [];
-                try{ instances = await dns.promises.resolvePtr(svc + domain); }
-                catch(e){ continue; }   // NXDOMAIN etc. — try the next name
-                if(instances.length > 0){ this.dnssdPtrSeen = true; }
+                try{ instances = await dns.promises.resolvePtr(svc + "." + domain); }
+                catch(e: any){
+                    // NXDOMAIN / no data: not announced here. Any other
+                    // failure (timeout, SERVFAIL, refused) says nothing about
+                    // the announcement: what was found here stays meanwhile.
+                    if(kind === "register" && e?.code !== "ENOTFOUND" && e?.code !== "ENODATA"){
+                        this.keepRegistrationApis("dnssd", domain);
+                    }
+                    continue;
+                }
+                // The mDNS fallback waits while a Query API is announced but
+                // not resolved yet.
+                if(kind === "query" && instances.length > 0){ this.dnssdPtrSeen = true; }
                 for(const inst of instances){
-                    try{
-                        const srvs = await dns.promises.resolveSrv(inst);
-                        for(const srv of srvs){
-                            const target = ("" + srv.name).replace(/\.+$/, "");
-                            if(!target || !srv.port) continue;
-                            let ip = target;
-                            try{
-                                const addrs = await dns.promises.resolve4(target);
-                                if(addrs.length > 0){ ip = addrs[0]; }
-                            }catch(e){ /* keep the hostname — works in the URL too */ }
-                            this.addRegistry({
-                                ip,
-                                port: srv.port,
-                                priority: (typeof srv.priority === "number") ? srv.priority : 100,
-                                source: "dnssd",
-                                domain,
-                            });
-                        }
-                    }catch(e){ /* instance without SRV — skip */ }
+                    let srvs: dns.SrvRecord[] = [];
+                    try{ srvs = await dns.promises.resolveSrv(inst); }
+                    catch(e){ continue; }   // instance without SRV — skip
+                    let txt: { [k: string]: string } = {};
+                    try{ txt = parseTxt((await dns.promises.resolveTxt(inst)).flat()); }
+                    catch(e){ /* none: readAnnouncement names what is missing */ }
+                    for(const srv of srvs){
+                        const target = ("" + srv.name).replace(/\.+$/, "");
+                        if(!target || !srv.port) continue;
+                        let ip = target;
+                        try{
+                            const addrs = await dns.promises.resolve4(target);
+                            if(addrs.length > 0){ ip = addrs[0]; }
+                        }catch(e){ /* keep the hostname — works in the URL too */ }
+                        this.announced(kind, inst, ip, srv.port, txt, "dnssd", domain);
+                    }
                 }
             }
         }
@@ -1624,18 +1702,6 @@ export class NmosRegistryConnector {
             delete this.nmosState.receiverActiveData[receiverId];
             this.updateCrosspoint();
         }
-    }
-
-    /** The registry the crosspoint is using, for the virtual Node to
-     *  register at: of those connected (all of the best-ranked source), the
-     *  one with the lowest priority number, as IS-04 ranks them. */
-    public currentRegistry(): { ip: string, port: number, source: string } | null {
-        let best: NmosRegistry | null = null;
-        for (const r of this.nmosRegistryList) {
-            if (!r || !r.ip || !r.port || r.ip === "0.0.0.0") continue;
-            if (!best || (r.priority ?? 1000) < (best.priority ?? 1000)) best = r;
-        }
-        return best ? { ip: best.ip, port: best.port, source: best.source } : null;
     }
 
     updateSyncConnectionState() {
