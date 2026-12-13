@@ -24,21 +24,22 @@ $cp-gutter: 8px;
 
 $cp-color-grey:#aaaaaa;
 $cp-color-dark-grey:#333333;
-$cp-color-video: theme('colors.green.500');
-// Hue tells you WHAT flows, warmth tells you HOW it is doing: video green,
-// audio violet, data blue — and yellow / amber / orange / red belong to
-// status alone. Audio used to be yellow, one shade away from the BCP-008
-// warning; violet has no neighbour among the status colours at all.
-$cp-color-audio:#8b5cf6;
-$cp-color-audio-fill:#7c3aed;
-$cp-color-data:theme('colors.blue.500');
+// The colour of a crosspoint and of an essence glyph says WHAT flows:
+// video sky blue, audio emerald, data violet (ANC and every other kind:
+// IS-07 events, mux). How it is doing is a separate dot (BCP-008), so the
+// status colours green / yellow / red never paint a whole point.
+$cp-color-video:#0ea5e9;
+$cp-color-audio:#10b981;
+$cp-color-data:#8b5cf6;
 
 // Connection-state colours (broadcast convention):
-//   green  = active, confirmed by NMOS — everything is fine
+//   filled point in the kind's colour = active, confirmed by NMOS
+//   empty point (frame only) = something runs between two folded devices
 //   grey dashed OUTLINE = prepared / preview / hover — staged, nothing on the wire yet
 //   grey FILL = working / pending — command sent, nothing known back yet
-//   amber  = BCP-008 partially healthy (a status warning)
-//   red    = errors / unhealthy / TAKE
+//   dot top right = BCP-008: green healthy, amber partially healthy, red
+//   unhealthy; no dot = no monitor (or BCP-008 switched off)
+//   red fill = errors / TAKE
 // Nothing in the switching process is orange any more: while a command is in
 // flight we have no status at all, and that is what grey says everywhere else
 // in this matrix. Orange next to amber only ever read as "something is wrong".
@@ -48,11 +49,6 @@ $cp-color-green:#46aa14;
 // something.
 $cp-color-warn:#f59e0b;
 $cp-color-red:#e21e1e;
-// Connection whose sender, receiver or both offer no BCP-008 monitor: not a
-// fault, a blind spot. Dark grey — outside the green/amber/red scale entirely,
-// and it reads as "no statement" rather than as a colour of its own (the light
-// blue looked like a fourth state).
-$cp-color-unmonitored:#6b7280;
 
 
 
@@ -354,17 +350,14 @@ $cp-border: 1px solid transparent;
         thead th .cp-type { position: relative; left: 1.5px; cursor: pointer; }
         tbody td.cp-line-stick .cp-type { cursor: pointer; }
 
-        // ----- BCP-008 state IS the colour of the essence glyph -----
+        // ----- BCP-008 state: a dot at the top right of the essence glyph -----
         //   green   healthy
         //   amber   partially healthy
         //   red     unhealthy
-        //   black   running, but the device offers no monitor at all
-        //   grey    not running — whatever any monitor says
-        // The shape still says which essence it is, so the colour is free for
-        // the one question you ask across a whole wall of names. No ring, no
-        // disc, no heart: a circle around a 17px icon read as a badge stuck on.
-        // With BCP-008 switched off nothing is set here and the type colours
-        // from further up stay in charge.
+        //   no dot  the device offers no monitor, or the flow is not running
+        // The glyph keeps the colour of its kind, the same as the crosspoints,
+        // and turns grey when the flow is not running. With BCP-008 switched
+        // off no class is set here and no dot is drawn.
         .cp-type {
             &.cp-bcp-ok, &.cp-bcp-warn, &.cp-bcp-err { cursor: pointer; }
 
@@ -569,16 +562,30 @@ $cp-border: 1px solid transparent;
             &.active {
                 &.cp-type-video svg{ color: $cp-color-video; }
                 &.cp-type-audio svg{ color: $cp-color-audio; }
-                &.cp-type-data  svg{ color: $cp-color-data;  }
+                &.cp-type-data, &.cp-type-mqtt, &.cp-type-websocket, &.cp-type-unknown {
+                    svg{ color: $cp-color-data; }
+                }
                 svg { stroke-width: 2.1; }
 
-                // With BCP-008 on, the STATE takes the colour over from the
-                // type — written here, right behind the type colours, because
-                // those carry one class more and would otherwise win.
-                &.cp-bcp-none svg { color: theme('colors.base-content'); }
-                &.cp-bcp-ok   svg { color: $cp-color-green; }
-                &.cp-bcp-warn svg { color: $cp-color-warn; stroke-width: 2.3; }
-                &.cp-bcp-err  svg { color: $cp-color-red;  stroke-width: 2.5; }
+                // BCP-008 state, the same dot as on the crosspoints. The
+                // ring in the page colour keeps it apart from the glyph.
+                &.cp-bcp-ok, &.cp-bcp-warn, &.cp-bcp-err {
+                    &::after {
+                        content: "";
+                        position: absolute;
+                        top: -3px;
+                        right: -3px;
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 50%;
+                        box-shadow: 0 0 0 1.5px $cp-color-page;
+                        pointer-events: none;
+                        z-index: 12;
+                    }
+                }
+                &.cp-bcp-ok::after   { background-color: $cp-color-green; }
+                &.cp-bcp-warn::after { background-color: $cp-color-warn; }
+                &.cp-bcp-err::after  { background-color: $cp-color-red; }
             }
             // Not running is grey, whatever any monitor says.
             &:not(.active) svg { color: theme('colors.neutral-500'); stroke-width: 1.7; }
@@ -1380,13 +1387,31 @@ $cp-border: 1px solid transparent;
                     transform: scale(0.76);
                     cursor: pointer;
                     
-                    &.active {
-                        background-color: $cp-color-green;
+                    // Active: the point filled in the colour of what flows. The
+                    // fill is drawn by ::before so a staged disconnect can fade
+                    // it and the empty device point can cut it down to a frame;
+                    // ::after carries the BCP-008 dot.
+                    &.active::before {
+                        content: "";
+                        position: absolute;
+                        inset: 0;
+                        border-radius: inherit;
+                        background: var(--cp-fill);
+                        pointer-events: none;
                     }
+                    &.cp-t-video { --cp-fill: #{$cp-color-video}; }
+                    &.cp-t-audio { --cp-fill: #{$cp-color-audio}; }
+                    &.cp-t-data  { --cp-fill: #{$cp-color-data}; }
+                    // Several kinds between two folded devices: the frame is
+                    // split into their colours (order video, audio, data).
+                    &.cp-t-video-audio { --cp-fill: conic-gradient(#{$cp-color-video} 0 50%, #{$cp-color-audio} 0 100%); }
+                    &.cp-t-video-data  { --cp-fill: conic-gradient(#{$cp-color-video} 0 50%, #{$cp-color-data} 0 100%); }
+                    &.cp-t-audio-data  { --cp-fill: conic-gradient(#{$cp-color-audio} 0 50%, #{$cp-color-data} 0 100%); }
+                    &.cp-t-video-audio-data { --cp-fill: conic-gradient(#{$cp-color-video} 0 33.333%, #{$cp-color-audio} 0 66.667%, #{$cp-color-data} 0 100%); }
 
                     // Prepared: no colour of its own — the future state
-                    // (green = will be active) as a dashed OUTLINE only,
-                    // matching the staged-disconnect marker style.
+                    // as a dashed OUTLINE only, matching the staged-disconnect
+                    // marker style.
                     &.prepared {
                         background: none;
                         border: 2px dashed $cp-color-grey;
@@ -1409,33 +1434,42 @@ $cp-border: 1px solid transparent;
                     }
 
                     // Active connection staged for disconnect (AutoTake
-                    // off): the wire is still up — faded green fill — but the
+                    // off): the wire is still up — faded fill — but the
                     // ring announces the teardown on TAKE. Dashed = staged,
                     // solid = command on its way; both grey, because neither
                     // is a status.
                     &.cp-disc-prepared {
-                        background-color: rgba(70, 170, 20, 0.35);
                         border: 2px dashed $cp-color-grey;
+                        &::before { opacity: 0.35; }
                     }
                     &.cp-disc-working {
-                        background-color: rgba(70, 170, 20, 0.35);
                         border: 2px solid $cp-color-grey;
+                        &::before { opacity: 0.35; }
                     }
 
-                    // BCP-008 endpoint health on ACTIVE connections: the
-                    // whole point turns amber (partially healthy) or red
-                    // (unhealthy). On the collapsed device dot the WORST
-                    // status of all connections between the two devices
-                    // wins, so a single bad stream is visible while folded.
-                    &.cp-health-warn {
-                        background-color: $cp-color-warn;
+                    // BCP-008 health of ACTIVE connections: a dot at the top
+                    // right — green when sender and receiver are monitored and
+                    // healthy, amber partially healthy, red unhealthy. No dot
+                    // when one end offers no monitor (cp-health-none). On the
+                    // empty device point the WORST status of all connections
+                    // between the two devices wins, so a single bad stream is
+                    // visible while folded.
+                    &.cp-health-ok, &.cp-health-warn, &.cp-health-err {
+                        &::after {
+                            content: "";
+                            position: absolute;
+                            top: -4px;
+                            right: -4px;
+                            width: 11px;
+                            height: 11px;
+                            border-radius: 50%;
+                            box-shadow: 0 0 0 2px $cp-color-page;
+                            pointer-events: none;
+                        }
                     }
-                    &.cp-health-err {
-                        background-color: $cp-color-red;
-                    }
-                    &.cp-health-none {
-                        background-color: $cp-color-unmonitored;
-                    }
+                    &.cp-health-ok::after   { background-color: $cp-color-green; }
+                    &.cp-health-warn::after { background-color: $cp-color-warn; }
+                    &.cp-health-err::after  { background-color: $cp-color-red; }
 
                     // Hover = preview of what a click would prepare: same
                     // dashed grey outline as a prepared point. Background is
@@ -1458,41 +1492,17 @@ $cp-border: 1px solid transparent;
 
         }
 
+        // Folded device (one side or both): the same point, EMPTY — only
+        // the frame, in the colour(s) of what runs between the two devices.
+        // A filled point is always one real connection.
         .cp-connect-device {
             span {
-                &.active {
-                    background-color: $cp-color-green;
-                    top: ($cp-sizePP - 16px) * 0.5;
-                    left: ($cp-sizePP - 16px) * 0.5;
-                    border-radius: 8px;
-                    height:16px;
-                    width:16px;
+                &.active::before {
+                    padding: 4px;
+                    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+                    -webkit-mask-composite: xor;
+                    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
                 }
-
-                // Worst BCP-008 status of the folded connections fills the
-                // dot. Combined with .active on purpose: the plain
-                // `span.active` rules here and in the light-theme block
-                // would otherwise out-rank the generic health colours and
-                // pin the dot to green.
-                &.active.cp-health-warn {
-                    background-color: $cp-color-warn;
-                }
-                &.active.cp-health-err {
-                    background-color: $cp-color-red;
-                }
-                &.active.cp-health-none {
-                    background-color: $cp-color-unmonitored;
-                }
-
-                &:hover {
-                    top: ($cp-sizePP - $cp-size) * 0.5;
-                    left: ($cp-sizePP - $cp-size) * 0.5;
-                    border-radius: $cp-round;
-                    height:$cp-size;
-                    width:$cp-size;
-                }
-
-
             }
         }
 
@@ -1618,13 +1628,10 @@ html[data-theme="light"] {
                 &.active {
                     &.cp-type-video svg{ color: $cp-color-video; }
                     &.cp-type-audio svg{ color: $cp-color-audio; }
-                    &.cp-type-data  svg{ color: $cp-color-data; }
+                    &.cp-type-data, &.cp-type-mqtt, &.cp-type-websocket, &.cp-type-unknown {
+                        svg{ color: $cp-color-data; }
+                    }
                     svg { stroke-width: 2.1; }
-
-                    &.cp-bcp-none svg { color: theme('colors.base-content'); }
-                    &.cp-bcp-ok   svg { color: $cp-color-green; }
-                    &.cp-bcp-warn svg { color: $cp-color-warn; }
-                    &.cp-bcp-err  svg { color: $cp-color-red; }
                 }
                 // A lighter grey in the light design: what is not running should
                 // step back, and neutral-500 still read as a statement.
@@ -1736,27 +1743,6 @@ html[data-theme="light"] {
                 }
             }
 
-            .cp-connect-device {
-                span {
-                    &.active {
-                        background-color: $cp-color-green;
-                    }
-
-                    // Same worst-status fill as the dark design — the
-                    // theme-scoped `span.active` above would otherwise
-                    // out-rank the health colours (higher specificity than
-                    // the generic .cp-health-* rules).
-                    &.active.cp-health-warn {
-                        background-color: $cp-color-warn;
-                    }
-                    &.active.cp-health-err {
-                        background-color: $cp-color-red;
-                    }
-                    &.active.cp-health-none {
-                        background-color: $cp-color-unmonitored;
-                    }
-                }
-            }
 
 
 

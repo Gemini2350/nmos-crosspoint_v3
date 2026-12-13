@@ -1601,6 +1601,14 @@
     let cellClassMixed: Map<string,string> = new Map();
     let cellTipMixed: Map<string,string> = new Map();
 
+    // What a crosspoint's colour stands for: video, audio, or data (ANC and
+    // every other kind: IS-07 events, mux). The order is the order of the
+    // segments in a split frame.
+    const FLOW_KINDS = ["video", "audio", "data"];
+    function flowKind(type:string):string{
+      return (type === "video" || type === "audio") ? type : "data";
+    }
+
     function rebuildCellIndex(){
       cellClassFlow = new Map();
       cellClassDevice = new Map();
@@ -1625,9 +1633,10 @@
 
       // Device-level aggregation per (srcDev|dstDev): dashed only when
       // EVERY active connection between the two devices is staged for
-      // disconnect; health = solid fill in the WORST status of any
-      // connection between the two devices (red beats orange beats green).
-      type CellAgg = {anyUnstaged:boolean,sawPrepared:boolean,sawWorking:boolean,healths:number[],sawUnmon:boolean,names:string[]};
+      // disconnect; the status dot shows the WORST status of any connection
+      // between the two devices (red beats yellow beats green), green only
+      // when every one of them is monitored and healthy.
+      type CellAgg = {anyUnstaged:boolean,sawPrepared:boolean,sawWorking:boolean,healths:number[],sawUnmon:boolean,allOk:boolean,kinds:Set<string>,names:string[]};
       const devAgg: Map<string,CellAgg> = new Map();
       const mixAgg: Map<string,CellAgg> = new Map();
 
@@ -1637,24 +1646,33 @@
         if(!cf) continue;
         const sE = senderByFlowId.get(cf);
         if(!sE) continue;   // connected sender filtered out of the matrix
-        const h = Math.max(flowHealth(sE.flow), flowHealth(rE.flow));
+        // With BCP-008 switched off no state is shown at all, not even one
+        // left over from before.
+        const h = bcp008On ? Math.max(flowHealth(sE.flow), flowHealth(rE.flow)) : 0;
         // Nobody is watching this one: sender, receiver or both offer no
-        // BCP-008 monitor. Light blue then — it is not a fault, it is a blind
-        // spot, and a real fault still outranks it.
+        // BCP-008 monitor. No status dot then — it is not a fault, it is a
+        // blind spot, and a real fault still outranks it.
         const unmon = bcp008On && (!sE.flow.monitor || !rE.flow.monitor);
-        let cls = "active";
+        // Green dot: both ends are monitored and both say Healthy.
+        const ok = bcp008On && flowOk(sE.flow) && flowOk(rE.flow);
+        const kind = flowKind(sE.flow.type);
+        // "active" stays first: isFoldedPoint() tests for it.
+        let cls = "active cp-t-" + kind;
         if(discPrepared.has(rid)){ cls += " cp-disc-prepared"; }
         else if(discWorking.has(rid)){ cls += " cp-disc-working"; }
         if(h === 3){ cls += " cp-health-err"; }
         else if(h === 2){ cls += " cp-health-warn"; }
         else if(unmon){ cls += " cp-health-none"; }
+        else if(ok){ cls += " cp-health-ok"; }
         cellClassFlow.set(cf + "|" + rid, cls);
 
         const name = (sE.flow.alias || sE.flow.name) + " → " + (rE.flow.alias || rE.flow.name);
         for(const [agg, k] of [[devAgg, sE.dev.id + "|" + rE.dev.id], [mixAgg, sE.dev.id + "|" + rid], [mixAgg, cf + "|" + rE.dev.id]] as [Map<string,CellAgg>, string][]){
           let a = agg.get(k);
-          if(!a){ a = {anyUnstaged:false, sawPrepared:false, sawWorking:false, healths:[], sawUnmon:false, names:[]}; agg.set(k, a); }
+          if(!a){ a = {anyUnstaged:false, sawPrepared:false, sawWorking:false, healths:[], sawUnmon:false, allOk:true, kinds:new Set(), names:[]}; agg.set(k, a); }
           a.healths.push(h);
+          a.kinds.add(kind);
+          if(!ok){ a.allOk = false; }
           a.names.push(name);
           if(unmon){ a.sawUnmon = true; }
           if(discPrepared.has(rid)){ a.sawPrepared = true; }
@@ -1663,17 +1681,18 @@
         }
       }
       const aggClass = (a:CellAgg):string=>{
-        let cls = "active";
+        // Every kind that runs between the two devices, in a fixed order:
+        // the empty point's frame is split into their colours.
+        let cls = "active cp-t-" + FLOW_KINDS.filter((k)=>a.kinds.has(k)).join("-");
         if(!a.anyUnstaged && (a.sawPrepared || a.sawWorking)){
           cls += a.sawPrepared ? " cp-disc-prepared" : " cp-disc-working";
         }
-        // Worst status wins and FILLS the dot: one unhealthy connection
-        // among many healthy ones must be as loud as a uniformly bad pair.
-        // (This used to render a thin 2px ring for mixed states — easy to
-        // miss on the small collapsed-device dot.)
+        // Worst status wins the dot: one unhealthy connection among many
+        // healthy ones must be as loud as a uniformly bad pair.
         const worst = a.healths.length ? Math.max(...a.healths) : 0;
         if(worst >= 2){ cls += (worst === 3 ? " cp-health-err" : " cp-health-warn"); }
         else if(a.sawUnmon){ cls += " cp-health-none"; }
+        else if(a.allOk){ cls += " cp-health-ok"; }
         return cls;
       };
       for(const [k, a] of devAgg){ cellClassDevice.set(k, aggClass(a)); }
@@ -1833,14 +1852,13 @@
     // the transition counters are history and only shown as numbers.
     function monitorClass(m:any){ return monitorClassVal(m.status); }
 
-    /** BCP-008 state, carried by the COLOUR of the essence glyph (see the
-     *  SCSS): green healthy, amber partially healthy, red unhealthy, plain
-     *  black/white when the device offers no monitor at all — and grey
-     *  whenever the flow is not running, whatever the monitor says.
-     *  The shape keeps saying which essence it is; the separate heart is gone,
-     *  it cost a slot in every flow row and every sender column.
-     *  With BCP-008 switched off no class is set at all and the glyph falls
-     *  back to the type colours. */
+    /** BCP-008 state of a flow, shown as a small dot at the top right of
+     *  its essence glyph (see the SCSS): green healthy, yellow partially
+     *  healthy, red unhealthy, no dot when the device offers no monitor.
+     *  The glyph itself keeps the colour of its kind (video, audio, data),
+     *  like the crosspoints, and turns grey whenever the flow is not running,
+     *  whatever the monitor says (no dot then either).
+     *  With BCP-008 switched off no class is set and no dot is drawn. */
     function monitorRing(flow:any):string{
       if(!bcp008On) return "";
       if(!flow || !flow.monitor) return " cp-bcp-none";
@@ -1872,6 +1890,10 @@
     // (healthy, inactive or unmonitored), 2/3 = partially/unhealthy.
     function flowHealth(f:any):number{
       return (f && f.monitor && typeof f.monitor.status === "number" && f.monitor.status >= 2) ? f.monitor.status : 0;
+    }
+    /** Monitored and Healthy: the green dot on a crosspoint. */
+    function flowOk(f:any):boolean{
+      return !!(f && f.monitor && f.monitor.status === 1);
     }
 
     // Tooltip on the status symbol: the CURRENT message only. The device

@@ -435,6 +435,75 @@
         color: theme('colors.base-content / 75%');
     }
 
+    // BCP-008: what the crosspoints and glyphs mean. Same shapes and colours
+    // as on the Crosspoint page (colours aligned with crosspoint.scss).
+    .setup-bcp-legend {
+        $video: #0ea5e9;
+        $audio: #10b981;
+        $data: #8b5cf6;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        margin: 4px 0 8px 0;
+        font-size: 0.85rem;
+
+        .setup-bcp-row { display: flex; align-items: center; gap: 12px; }
+        .setup-bcp-sw {
+            display: inline-flex;
+            justify-content: flex-end;
+            gap: 6px;
+            flex: none;
+            width: 76px;
+        }
+        .setup-bcp-pt {
+            position: relative;
+            display: inline-block;
+            width: 18px;
+            height: 18px;
+            border-radius: 5px;
+            background: var(--pt);
+        }
+        .setup-bcp-video { --pt: #{$video}; }
+        .setup-bcp-audio { --pt: #{$audio}; }
+        .setup-bcp-data  { --pt: #{$data}; }
+        .setup-bcp-mixed { --pt: conic-gradient(#{$video} 0 33.333%, #{$audio} 0 66.667%, #{$data} 0 100%); }
+        .setup-bcp-empty {
+            padding: 3px;
+            -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+            -webkit-mask-composite: xor;
+            mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+        }
+        .setup-bcp-ok, .setup-bcp-warn, .setup-bcp-err {
+            &::after {
+                content: "";
+                position: absolute;
+                top: -3px;
+                right: -3px;
+                width: 8px;
+                height: 8px;
+                border-radius: 50%;
+                box-shadow: 0 0 0 1.5px theme('colors.base-200');
+            }
+        }
+        .setup-bcp-ok::after   { background-color: #46aa14; }
+        .setup-bcp-warn::after { background-color: #f59e0b; }
+        .setup-bcp-err::after  { background-color: #e21e1e; }
+        .setup-bcp-count {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 15px;
+            height: 14px;
+            padding: 0 3px;
+            border-radius: 7px;
+            background-color: theme('colors.neutral-500');
+            color: #ffffff;
+            font-size: 10px;
+            font-weight: 700;
+        }
+        .setup-bcp-note { color: theme('colors.base-content / 75%'); }
+    }
+
     // Live registry status under the NMOS Registry form: one line per
     // known registry with source and query-subscription health.
     .setup-registry-status {

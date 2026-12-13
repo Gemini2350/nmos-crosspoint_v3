@@ -270,7 +270,7 @@
     // open is remembered per browser (a convenience, nothing on the server);
     // on a first visit they are all folded.
     const FOLD_KEY = "nmos_crosspoint_setup_open";
-    const FOLD_IDS = ["registry", "gmid", "events", "audio", "multicast", "virtual", "weblinks", "ddns", "sso", "login"];
+    const FOLD_IDS = ["registry", "gmid", "bcp008", "events", "audio", "multicast", "virtual", "weblinks", "ddns", "sso", "login"];
     function readFolds():{[id:string]:boolean}{
       try{
         const v = JSON.parse(localStorage.getItem(FOLD_KEY) || "{}");
@@ -1265,26 +1265,39 @@
     </section>
 
 
-    <section class="setup-section">
-      <div class="setup-section-head">
-        <span class="setup-fold-spacer"></span>
+    <section class="setup-section" class:setup-folded={!openSections.bcp008}>
+      <div class="setup-section-head setup-head-fold" use:foldHead={"bcp008"}>
+        <button type="button" class="setup-fold" aria-expanded={!!openSections.bcp008}
+                aria-label="Show or hide BCP-008 Status Monitoring"><Icon src={ChevronRight} /></button>
         <h3>BCP-008 Status Monitoring</h3>
         <HelpTip label="About BCP-008 status monitoring">
           <p>Live health monitoring of senders and receivers via
           <strong>AMWA BCP-008</strong> (IS-12 control protocol): for every
           device that advertises an <code>ncp</code> control endpoint, the
           server subscribes to its NcSender-/NcReceiverMonitors and shows the
-          health as the colour of each flow's essence glyph in the Crosspoint matrix.</p>
+          health as a dot on each crosspoint and essence glyph.</p>
           <p>With the four status domains (Link / Connection / Sync / Stream resp.
-          Transmission / Essence), transition counters, a counter reset and
-          coloured crosspoints when an endpoint of an active connection degrades.</p>
+          Transmission / Essence), transition counters and a counter reset.</p>
           <p>Over the same connection it reads the manufacturer, product name and
           serial number from the device model (NcDeviceManager) for the Details page.</p>
-          <p>Read-only on the network (it never changes device state).
-          Devices without BCP-008 support show a greyed-out symbol.</p>
+          <p>Read-only on the network (it never changes device state). On by default.</p>
         </HelpTip>
         <input type="checkbox" class="toggle setup-head-toggle" aria-label="Enable BCP-008 Status Monitoring"
-               bind:checked={formBcp008Enabled} on:change={markDirty} />
+               bind:checked={formBcp008Enabled} on:change={(e)=>{ markDirty(); openIfOn("bcp008", e); }} />
+      </div>
+      <p class="setup-section-text">Shows the health of every sender and receiver whose device offers BCP-008 (IS-12). Read-only: nothing is switched.</p>
+      <!-- What the crosspoints and glyphs on the Crosspoint page mean. Drawn
+           with the same shapes and colours (see setup.scss). -->
+      <div class="setup-bcp-legend">
+        <div class="setup-bcp-row"><span class="setup-bcp-sw"><span class="setup-bcp-pt setup-bcp-video"></span><span class="setup-bcp-pt setup-bcp-audio"></span><span class="setup-bcp-pt setup-bcp-data"></span></span><span>The colour says what flows: video, audio, ANC and other data.</span></div>
+        <div class="setup-bcp-row"><span class="setup-bcp-sw"><span class="setup-bcp-pt setup-bcp-video"></span></span><span>Filled point: this receiver takes this sender.</span></div>
+        <div class="setup-bcp-row"><span class="setup-bcp-sw"><span class="setup-bcp-pt setup-bcp-video setup-bcp-empty"></span><span class="setup-bcp-pt setup-bcp-mixed setup-bcp-empty"></span></span><span>Empty point: something runs between two folded devices. A split frame: several kinds.</span></div>
+        <div class="setup-bcp-row"><span class="setup-bcp-sw"><span class="setup-bcp-pt setup-bcp-video setup-bcp-ok"></span></span><span>Green dot: monitored and healthy.</span></div>
+        <div class="setup-bcp-row"><span class="setup-bcp-sw"><span class="setup-bcp-pt setup-bcp-video setup-bcp-warn"></span></span><span>Yellow dot: partially healthy.</span></div>
+        <div class="setup-bcp-row"><span class="setup-bcp-sw"><span class="setup-bcp-pt setup-bcp-video setup-bcp-err"></span></span><span>Red dot: unhealthy.</span></div>
+        <div class="setup-bcp-row"><span class="setup-bcp-sw"><span class="setup-bcp-pt setup-bcp-video"></span></span><span>No dot: the device offers no BCP-008 monitor, or the stream is not running.</span></div>
+        <div class="setup-bcp-row"><span class="setup-bcp-sw"><span class="setup-bcp-count">2</span></span><span>Number at a symbol: changes to a worse state since the last counter reset.</span></div>
+        <div class="setup-bcp-row setup-bcp-note"><span class="setup-bcp-sw"></span><span>An empty point shows the worst state of the connections behind it, green only when all of them are monitored and healthy. Switched off: the points only show what flows, without dots and numbers.</span></div>
       </div>
     </section>
 
