@@ -6,11 +6,11 @@ A web-based NMOS controller for ST 2110, AES67 and MXL networks: see every devic
 
 ## Features
 
-- **Crosspoint matrix:** connect any sender to any receiver via IS-05, with autotake or stage and TAKE.
-- **Details page:** every node, device, sender and receiver, live from the registry, with formats, bitrates, ST 2022-7 legs and SDP. You can search by name, format or IP.
+- **Crosspoint matrix:** connect any sender to any receiver via IS-05, with autotake or stage and TAKE. The colour shows what flows (video, audio, ANC), a dot the BCP-008 health. Sort by drag & drop.
+- **Sender and receiver windows:** one click shows BCP-008 status, stream, SDP and the IS-08 channel map. Senders can be switched on and off there.
+- **Details page:** every node, device, sender and receiver, live from the registry, with formats, bitrates, ST 2022-7 legs, SDP and a status dot for online and PTP. One search field for everything.
+- **More NMOS:** IS-12 health and device data (BCP-008), IS-08 channel mapping, IS-07 events and tally, IS-13 descriptions and tags.
 - **Multicast DHCP:** multicast addresses from your own pools, optionally split by bandwidth. Duplicates are flagged.
-- **BCP-008:** live health per sender and receiver via IS-12.
-- **PTP:** a dot per device shows whether it is locked to the right grandmaster.
 - **Registry discovery:** via unicast DNS-SD or mDNS, or a static address.
 - **Audio monitor:** listen to any audio sender in the browser, optionally via a probe in the media network.
 - **Aliases, hide, forget:** rename devices and flows, hide what you don't need, remove offline devices.
@@ -22,7 +22,7 @@ Tested with Lawo, Riedel, Embrionix, AJA, Imagine, Sony, Grass Valley, Blackmagi
 
 ![Details page](Screenshots/details.png)
 
-![BCP-008 status](Screenshots/bcp008-status.png)
+![Receiver window with BCP-008 status](Screenshots/bcp008-status.png)
 
 ## Installation
 
