@@ -20,6 +20,8 @@ import { LoggedError, SyncLog } from "./syncLog";
 
 import {MdnsService} from "./mdnsService"
 import { QUERY_SERVICES, REGISTER_SERVICES, parseTxt, readAnnouncement, pickApi, FoundApi } from "./registryDiscovery";
+import { PeerDiscovery, NODE_SERVICE } from "./peerDiscovery";
+import { NmosNodeApi } from "./NmosNode/NmosNodeApi";
 
 import * as jsonpatch from 'fast-json-patch';
 
@@ -81,11 +83,38 @@ export class NmosRegistryConnector {
 
     settings:any = {};
 
+    // IS-04 peer-to-peer: reads the Nodes announced via mDNS while no Query
+    // API is connected, and stops as soon as one is (see peerDiscovery.ts).
+    public p2p: PeerDiscovery;
+    private p2pEvaluating = false;
+
     constructor(config:any, loaddev = false) {
         this.settings = config;
         NmosRegistryConnector.instance = this;
         this.syncNmos = new SyncObject("nmos", this.nmosState);
         this.syncConnectionState = new SyncObject("nmosConnectionState");
+        this.p2p = new PeerDiscovery({
+            // Peer-to-peer resources take the same path as registry grains,
+            // stamped with their Node as source ("p2p:<ip>:<port>").
+            apply: (type, items, source, version) => this.updateState({ grain: { topic: "/" + type + "/", data: items } }, version, source),
+            idsOf: (type, source) => Object.keys(this.nmosState[type] || {}).filter((id) => this.nmosState[type][id]?.["_sourceRegistry"] === source),
+            versionOf: (type, id, source) => {
+                const it = this.nmosState[type]?.[id];
+                return (it && it["_sourceRegistry"] === source && typeof it.version === "string") ? it.version : "";
+            },
+            registryConnected: () => Object.values(this.connections).some((c:any) => c?.ws?.readyState === WebSocket.OPEN),
+            enabled: () => this.settings?.registryDiscovery?.peerToPeer !== false,
+            wantedVersions: () => this.registryVersionList,
+            query: () => this.mdnsQuery(),
+            // Our own virtual Node cannot register without a registry: its
+            // resources are fed in directly instead (copies: updateState
+            // stamps what it is given).
+            localResources: () => {
+                if(this.settings?.virtualNode?.enabled !== true || !NmosNodeApi.instance) return null;
+                return JSON.parse(JSON.stringify(NmosNodeApi.instance.getResources()));
+            },
+            changed: () => this.updateSyncConnectionState(),
+        });
 
         this.registryVersionList = this.settings.nmos.registryVersions;
         this.connectVersionList = this.settings.nmos.connectVersions
@@ -174,9 +203,24 @@ export class NmosRegistryConnector {
             try{
                 const records: any[] = [...(response?.answers || []), ...(response?.additionals || [])];
                 const same = (a: any, b: any) => ("" + a).toLowerCase().replace(/\.$/, "") === ("" + b).toLowerCase().replace(/\.$/, "");
+                const nodeInstances = new Set<string>();
                 for (const ptr of records) {
                     if (ptr?.type !== "PTR") continue;
                     const service = ("" + ptr.name).replace(/\.local\.?$/i, "");
+                    if (service.toLowerCase() === NODE_SERVICE) {
+                        // Peer-to-peer: a Node and its Node API.
+                        if (!this.p2p?.active) continue;
+                        const instance = "" + ptr.data;
+                        nodeInstances.add(instance.toLowerCase());
+                        if (ptr.ttl === 0) { this.p2p.goodbye(instance); continue; }
+                        const srv = records.find((r) => r?.type === "SRV" && same(r.name, instance));
+                        if (!srv || !srv.data?.port) continue;
+                        const a = records.find((r) => r?.type === "A" && same(r.name, srv.data.target));
+                        if (!a || !a.data) continue;
+                        const txt = records.find((r) => r?.type === "TXT" && same(r.name, instance));
+                        this.p2p.announced(instance, a.data, srv.data.port, parseTxt(txt ? txt.data : []));
+                        continue;
+                    }
                     const kind = QUERY_SERVICES.includes(service) ? "query" : REGISTER_SERVICES.includes(service) ? "register" : "";
                     if (!kind) continue;
                     const instance = ptr.data;
@@ -187,13 +231,26 @@ export class NmosRegistryConnector {
                     const txt = records.find((r) => r?.type === "TXT" && same(r.name, instance));
                     this.announced(kind, "mDNS " + instance, a.data, srv.data.port, parseTxt(txt ? txt.data : []), "mdns", "");
                 }
+                // A Node announces a changed ver_ counter with its TXT record
+                // alone (RFC 6762 8.4), without the PTR.
+                if (this.p2p?.active) {
+                    for (const t of records) {
+                        if (t?.type !== "TXT" || t.ttl === 0) continue;
+                        const name = "" + t.name;
+                        if (nodeInstances.has(name.toLowerCase()) || !this.p2p.knows(name)) continue;
+                        this.p2p.txtUpdated(name, parseTxt(t.data));
+                    }
+                }
             }catch(e){}
         });
     }
 
     private mdnsQuery() {
+        // Nodes are asked for only while peer-to-peer runs.
+        const services = [...QUERY_SERVICES, ...REGISTER_SERVICES];
+        if(this.p2p?.active){ services.push(NODE_SERVICE); }
         MdnsService.query({
-            questions: [...QUERY_SERVICES, ...REGISTER_SERVICES].map((svc) => ({ name: svc + ".local", type: "PTR", class: "IN" })),
+            questions: services.map((svc) => ({ name: svc + ".local", type: "PTR", class: "IN" })),
         });
     }
 
@@ -876,6 +933,10 @@ export class NmosRegistryConnector {
         }
         let newIndex = list.indexOf(newVersion);
         let oldIndex = list.indexOf(oldVersion)
+        // Not a registry version: read peer-to-peer. A registry replaces it.
+        if(oldIndex < 0){
+            return true;
+        }
         if(newIndex <= oldIndex){
             return true;
         }
@@ -925,7 +986,10 @@ export class NmosRegistryConnector {
         for(const id of Object.keys(this.nmosState[type])){
             if(seen.has(id)) continue;
             const src = this.nmosState[type][id]?.["_sourceRegistry"];
-            if(src === registryUrl || (!src && soleRegistry)){
+            // Read peer-to-peer before this registry was connected: kept
+            // until now, dropped when the registry does not have it.
+            const p2pLeftover = typeof src === "string" && src.startsWith("p2p:") && !this.p2p?.active;
+            if(src === registryUrl || (!src && soleRegistry) || p2pLeftover){
                 delete this.nmosState[type][id];
                 if(type === "devices"){ delete this.nmosState.channelmapping[id]; }
                 removed.push(id);
@@ -1705,6 +1769,13 @@ export class NmosRegistryConnector {
     }
 
     updateSyncConnectionState() {
+        // Every registry connect / disconnect passes here: peer-to-peer
+        // decides whether it runs. (It calls back here when it changes.)
+        if(!this.p2pEvaluating){
+            this.p2pEvaluating = true;
+            try{ this.p2p?.evaluate(); }catch(e){}
+            finally{ this.p2pEvaluating = false; }
+        }
         let list = [];
         this.nmosRegistryList.forEach((registry) => {
             let entry:any = structuredClone(registry);
@@ -1735,7 +1806,8 @@ export class NmosRegistryConnector {
         }catch(e){}
         const next = {
             registries: list,
-            dnssd: { enabled: dnssdEnabled, override: dnssdOverride, domains: this.lastDnssdDomains }
+            dnssd: { enabled: dnssdEnabled, override: dnssdOverride, domains: this.lastDnssdDomains },
+            peerToPeer: this.p2p ? this.p2p.status() : { enabled: false, active: false, nodes: [] }
         };
 
         // Publish only on an actual change. This used to re-arm itself every

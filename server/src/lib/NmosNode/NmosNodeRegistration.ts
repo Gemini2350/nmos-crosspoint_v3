@@ -71,6 +71,9 @@ export class NmosNodeRegistration {
     /** The Registration API the network announces (set by server.ts), for
      *  the "registry" mode when no static registry is configured. */
     public registrationSource: () => { ip: string, port: number } | null = () => null;
+    // Called whenever the virtual Node's resources may have changed or the
+    // Node was switched on or off: peer-to-peer feeds them in directly.
+    public onLocalChange: () => void = () => {};
 
     /** Shown on the Setup page: where the Node registers and how that went. */
     public status: { target: string, state: "off" | "registered" | "error" | "none", error: string, devices: number, senders: number } =
@@ -138,6 +141,7 @@ export class NmosNodeRegistration {
      *  the feature is opt-in (default off in parseSettings).
      */
     public async start(){
+        this.onLocalChange();
         if(this.running) return;
         if(this.settings?.virtualNode?.enabled !== true){
             SyncLog.log("info", "NMOS Node Registration", "Virtual Node feature disabled in settings — skipping registration.");
@@ -249,6 +253,7 @@ export class NmosNodeRegistration {
         if(!this.running){
             return this.start();
         }
+        this.onLocalChange();
         if(this.syncInFlight) return;
         let api = NmosNodeApi.instance;
         let url = this.apiBase();
@@ -325,6 +330,7 @@ export class NmosNodeRegistration {
      *  inside the timer callback.
      */
     public async stop(){
+        this.onLocalChange();
         if(!this.running) return;
         if(this.heartbeatTimer){
             clearInterval(this.heartbeatTimer);

@@ -11,7 +11,7 @@ A web-based NMOS controller for ST 2110, AES67 and MXL networks: see every devic
 - **Details page:** every node, device, sender and receiver, live from the registry, with formats, bitrates, ST 2022-7 legs, SDP and a status dot for online and PTP. One search field for everything.
 - **More NMOS:** IS-12 health and device data (BCP-008), IS-08 channel mapping, IS-07 events and tally, IS-13 descriptions and tags.
 - **Multicast DHCP:** multicast addresses from your own pools, optionally split by bandwidth. Duplicates are flagged.
-- **Registry discovery:** via unicast DNS-SD or mDNS, or a static address.
+- **Registry discovery:** via unicast DNS-SD or mDNS, or a static address. Without a registry, peer-to-peer: the Nodes announced via mDNS are read directly.
 - **Audio monitor:** listen to any audio sender in the browser, optionally via a probe in the media network.
 - **Aliases, hide, forget:** rename devices and flows, hide what you don't need, remove offline devices.
 - **Virtual senders:** devices without NMOS join the matrix with their SDP.

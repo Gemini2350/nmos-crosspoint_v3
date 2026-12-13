@@ -121,6 +121,7 @@
     let syncEvents:Subject<any>;
     let formDnssdEnabled:boolean = true;
     let formDnssdDomain:string = "";
+    let formPeerToPeer:boolean = true;
     let formMulticastRange:string = "";
     // Pools by bandwidth, as edited: the limit stays text while typing.
     let formMulticastPools: Array<{ id:string, maxMbps:string, range:string, name:string }> = [];
@@ -204,6 +205,8 @@
     // discovery would query.
     let registryStatusList:any[] = [];
     let dnssdStatus:any = { enabled: true, override: "", domains: [] };
+    // IS-04 peer-to-peer: {enabled, active, nodes:[{name, ip, port, version}]}.
+    let p2pStatus:any = { enabled: true, active: false, nodes: [] };
     let syncProbeState:Subject<any>;
 
     // ----- Single sign-on (OpenID Connect) -----
@@ -362,6 +365,7 @@
             formBcp008Enabled        = !(obj.bcp008 && obj.bcp008.enabled === false);
             formDnssdEnabled         = !(obj.registryDiscovery && obj.registryDiscovery.unicastDnssd === false);
             formDnssdDomain          = (obj.registryDiscovery && typeof obj.registryDiscovery.domain === "string") ? obj.registryDiscovery.domain : "";
+            formPeerToPeer           = !(obj.registryDiscovery && obj.registryDiscovery.peerToPeer === false);
             formMulticastRange       = (typeof obj.multicastRange === "string") ? obj.multicastRange : "";
             formMulticastPools       = poolRowsFrom(obj.multicastPools);
             formMulticastDefaultPoolName = (typeof obj.multicastDefaultPoolName === "string") ? obj.multicastDefaultPoolName : "";
@@ -412,6 +416,7 @@
       syncConnState.subscribe((obj:any)=>{
         registryStatusList = (obj && Array.isArray(obj.registries)) ? obj.registries : [];
         dnssdStatus = (obj && obj.dnssd) ? obj.dnssd : { enabled: true, override: "", domains: [] };
+        p2pStatus = (obj && obj.peerToPeer) ? obj.peerToPeer : { enabled: true, active: false, nodes: [] };
       });
       // IS-07 Event & Tally monitor: summary and one row per connection.
       syncEvents = ServerConnector.sync("eventState");
@@ -473,6 +478,7 @@
       formBcp008Enabled        = !(serverState.bcp008 && serverState.bcp008.enabled === false);
       formDnssdEnabled         = !((serverState as any).registryDiscovery && (serverState as any).registryDiscovery.unicastDnssd === false);
       formDnssdDomain          = ((serverState as any).registryDiscovery && typeof (serverState as any).registryDiscovery.domain === "string") ? (serverState as any).registryDiscovery.domain : "";
+      formPeerToPeer           = !((serverState as any).registryDiscovery && (serverState as any).registryDiscovery.peerToPeer === false);
       formMulticastRange       = serverState.multicastRange || "";
       formMulticastPools       = poolRowsFrom(serverState.multicastPools);
       formMulticastDefaultPoolName = serverState.multicastDefaultPoolName || "";
@@ -586,7 +592,7 @@
         audioMonitor: { enabled: formAudioMonitorEnabled },
         eventMonitor: { enabled: formEventMonitorEnabled },
         bcp008: { enabled: formBcp008Enabled },
-        registryDiscovery: { unicastDnssd: formDnssdEnabled, domain: formDnssdDomain.trim() },
+        registryDiscovery: { unicastDnssd: formDnssdEnabled, domain: formDnssdDomain.trim(), peerToPeer: formPeerToPeer },
         ddns: {
           enabled:      formDdnsEnabled,
           server:       formDdnsServer.trim(),
@@ -1097,9 +1103,15 @@
           and a version it reads; the priority comes from TXT <code>pri</code>.</p>
           <p>A static IP entered below always wins over any discovered registry.
           Leave the IP empty to rely on discovery alone.</p>
+          <p>Peer-to-peer (IS-04): while no registry is connected, the server reads the
+          Nodes that announce themselves via mDNS (<code>_nmos-node._tcp</code>) straight
+          from their Node API, again only when they announce a change. It stops as soon
+          as a registry is connected. mDNS does not cross subnets.</p>
         </HelpTip>
         <span class="setup-summary">
-          {#if registryStatusList.length === 0}
+          {#if p2pStatus.active}
+            <span class="setup-dot setup-dot-success"></span><span>peer-to-peer · {p2pStatus.nodes.length} node{p2pStatus.nodes.length === 1 ? "" : "s"}</span>
+          {:else if registryStatusList.length === 0}
             <span class="setup-dot setup-dot-warning"></span><span>no registry</span>
           {:else}
             {#each registryStatusList.slice(0, 1) as r}
@@ -1115,6 +1127,12 @@
         <label class="label cursor-pointer gap-3" style="justify-content:flex-start;">
           <span class="label-text">Discover registry via unicast DNS-SD</span>
           <input type="checkbox" class="toggle" bind:checked={formDnssdEnabled} on:change={markDirty} />
+        </label>
+      </div>
+      <div class="setup-form">
+        <label class="label cursor-pointer gap-3" style="justify-content:flex-start;">
+          <span class="label-text">Peer-to-peer while no registry is connected</span>
+          <input type="checkbox" class="toggle" bind:checked={formPeerToPeer} on:change={markDirty} />
         </label>
       </div>
       <div class="setup-form">
@@ -1161,11 +1179,27 @@
             </HelpTip>
           {/if}
         </div>
+        {#if p2pStatus.active}
+          <div class="setup-registry-row">
+            <span class="setup-dot setup-dot-success"></span>
+            <span>Peer-to-peer: no registry connected, reading {p2pStatus.nodes.length} node{p2pStatus.nodes.length === 1 ? "" : "s"} announced via mDNS. Stops as soon as a registry is connected.</span>
+          </div>
+          {#each p2pStatus.nodes as n}
+            <div class="setup-registry-row">
+              <span class="setup-dot setup-dot-success"></span>
+              <code>{n.ip}:{n.port}</code>
+              <span class="setup-registry-source">mDNS · {n.version}</span>
+              <span>{n.name}</span>
+            </div>
+          {/each}
+        {/if}
         {#if registryStatusList.length === 0}
+          {#if !p2pStatus.active}
           <div class="setup-registry-row">
             <span class="setup-dot setup-dot-warning"></span>
-            <span>No registry connected. Discovery keeps looking via unicast DNS-SD and mDNS.</span>
+            <span>No registry connected. Discovery keeps looking via unicast DNS-SD and mDNS{p2pStatus.enabled ? "; peer-to-peer starts if none is found" : ""}.</span>
           </div>
+          {/if}
         {:else}
           {#each registryStatusList as r}
             {@const total = regTotal(r)}

@@ -290,6 +290,11 @@ export function parseSettings(settings:any){
     if(typeof settings.registryDiscovery.domain !== "string"){
         settings.registryDiscovery.domain = "";
     }
+    // IS-04 peer-to-peer: read the Nodes announced via mDNS while no Query
+    // API is connected. Only ever runs without a registry, hence on.
+    if(typeof settings.registryDiscovery.peerToPeer !== "boolean"){
+        settings.registryDiscovery.peerToPeer = true;
+    }
 
     // ----- Virtual NMOS Node identity -----
     // The Node record and its devices (settings.virtualDevices) we publish

@@ -238,6 +238,9 @@ const nmosNodeRegistration = new NmosNodeRegistration(settings);
 // "The registry above" without a static one: the Registration API the
 // network announces (not the Query API the crosspoint reads from).
 nmosNodeRegistration.registrationSource = () => NmosRegistryConnector.instance?.currentRegistrationApi() || null;
+// Without a registry (peer-to-peer) the virtual Node's resources go
+// straight into our own state; every change of them passes here.
+nmosNodeRegistration.onLocalChange = () => { try{ NmosRegistryConnector.instance?.p2p?.localChanged(); }catch(e){} };
 setTimeout(async () => {
     try {
         // Ask the kernel which local IP it would use to reach the registry
@@ -554,7 +557,8 @@ function getSetupConfigState() {
     let discoveryCfg:any = (settings.registryDiscovery && typeof settings.registryDiscovery === "object") ? settings.registryDiscovery : {};
     let registryDiscovery = {
         unicastDnssd: discoveryCfg.unicastDnssd !== false,
-        domain: (typeof discoveryCfg.domain === "string") ? discoveryCfg.domain : ""
+        domain: (typeof discoveryCfg.domain === "string") ? discoveryCfg.domain : "",
+        peerToPeer: discoveryCfg.peerToPeer !== false
     };
 
     // Audio monitor: master toggle for the headphone button on the
@@ -772,6 +776,9 @@ server.addRoute("POST", "setupConfig","global", (client: WebsocketClient, query:
                     if(typeof postData.registryDiscovery.domain === "string"){
                         next.registryDiscovery.domain = postData.registryDiscovery.domain.trim().replace(/\.+$/, "");
                     }
+                    if(typeof postData.registryDiscovery.peerToPeer === "boolean"){
+                        next.registryDiscovery.peerToPeer = postData.registryDiscovery.peerToPeer;
+                    }
                 }
                 if(typeof postData.acceptableGmid === "string"){
                     next.acceptableGmid = postData.acceptableGmid.trim().toUpperCase();
@@ -958,11 +965,18 @@ server.addRoute("POST", "setupConfig","global", (client: WebsocketClient, query:
             let discoveryChanged =
                 (prevDiscovery.unicastDnssd !== false) !== next.registryDiscovery.unicastDnssd ||
                 (prevDiscovery.domain || "") !== next.registryDiscovery.domain;
-            if(discoveryChanged){
+            // Peer-to-peer on/off needs no reconnect: it only decides
+            // whether the Nodes are read while no registry is connected.
+            let peerToPeerChanged = (prevDiscovery.peerToPeer !== false) !== next.registryDiscovery.peerToPeer;
+            if(discoveryChanged || peerToPeerChanged){
                 settings.registryDiscovery = {
                     unicastDnssd: next.registryDiscovery.unicastDnssd,
-                    domain: next.registryDiscovery.domain
+                    domain: next.registryDiscovery.domain,
+                    peerToPeer: next.registryDiscovery.peerToPeer
                 };
+            }
+            if(peerToPeerChanged){
+                try{ NmosRegistryConnector.instance?.updateSyncConnectionState(); }catch(e){}
             }
             let prevAcceptableGmid = settings.acceptableGmid || "";
             settings.acceptableGmid = next.acceptableGmid;
