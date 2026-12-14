@@ -1329,7 +1329,7 @@
         <div class="setup-bcp-row"><span class="setup-bcp-sw"><span class="setup-bcp-pt setup-bcp-video"></span><span class="setup-bcp-pt setup-bcp-audio"></span><span class="setup-bcp-pt setup-bcp-data"></span></span><span>The colour says what flows: video, audio, ANC and other data.</span></div>
         <div class="setup-bcp-row"><span class="setup-bcp-sw"><span class="setup-bcp-pt setup-bcp-video"></span></span><span>Filled point: this receiver takes this sender.</span></div>
         <div class="setup-bcp-row"><span class="setup-bcp-sw"><span class="setup-bcp-pt setup-bcp-video setup-bcp-empty"></span><span class="setup-bcp-pt setup-bcp-mixed setup-bcp-empty"></span></span><span>Empty point: something runs between two folded devices. A split frame: several kinds.</span></div>
-        <div class="setup-bcp-row"><span class="setup-bcp-sw"><span class="setup-bcp-pt setup-bcp-video setup-bcp-ok"></span></span><span>Green dot: monitored and healthy.</span></div>
+        <div class="setup-bcp-row"><span class="setup-bcp-sw"><span class="setup-bcp-pt setup-bcp-video setup-bcp-ok"></span></span><span>Small green dot: monitored and healthy.</span></div>
         <div class="setup-bcp-row"><span class="setup-bcp-sw"><span class="setup-bcp-pt setup-bcp-video setup-bcp-warn"></span></span><span>Yellow dot: partially healthy.</span></div>
         <div class="setup-bcp-row"><span class="setup-bcp-sw"><span class="setup-bcp-pt setup-bcp-video setup-bcp-err"></span></span><span>Red dot: unhealthy.</span></div>
         <div class="setup-bcp-row"><span class="setup-bcp-sw"><span class="setup-bcp-pt setup-bcp-video"></span></span><span>No dot: the device offers no BCP-008 monitor, or the stream is not running.</span></div>

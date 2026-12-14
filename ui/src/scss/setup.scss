@@ -438,9 +438,9 @@
     // BCP-008: what the crosspoints and glyphs mean. Same shapes and colours
     // as on the Crosspoint page (colours aligned with crosspoint.scss).
     .setup-bcp-legend {
-        $video: #0ea5e9;
-        $audio: #10b981;
-        $data: #8b5cf6;
+        $video: #7cbde6;
+        $audio: #e79bbd;
+        $data: #ab9fe3;
         display: flex;
         flex-direction: column;
         gap: 7px;
@@ -485,7 +485,7 @@
                 box-shadow: 0 0 0 1.5px theme('colors.base-200');
             }
         }
-        .setup-bcp-ok::after   { background-color: #46aa14; }
+        .setup-bcp-ok::after   { background-color: #46aa14; transform: scale(0.7); transform-origin: 100% 0; }
         .setup-bcp-warn::after { background-color: #f59e0b; }
         .setup-bcp-err::after  { background-color: #e21e1e; }
         .setup-bcp-count {

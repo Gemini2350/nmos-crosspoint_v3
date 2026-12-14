@@ -25,12 +25,13 @@ $cp-gutter: 8px;
 $cp-color-grey:#aaaaaa;
 $cp-color-dark-grey:#333333;
 // The colour of a crosspoint and of an essence glyph says WHAT flows:
-// video sky blue, audio emerald, data violet (ANC and every other kind:
-// IS-07 events, mux). How it is doing is a separate dot (BCP-008), so the
-// status colours green / yellow / red never paint a whole point.
-$cp-color-video:#0ea5e9;
-$cp-color-audio:#10b981;
-$cp-color-data:#8b5cf6;
+// video blue, audio pink, data violet (ANC and every other kind: IS-07
+// events, mux), all in pastel so a full matrix stays calm (5.08). How it is
+// doing is a separate dot (BCP-008), so the status colours green / yellow /
+// red never paint a whole point; they stay strong, a problem must stand out.
+$cp-color-video:#7cbde6;
+$cp-color-audio:#e79bbd;
+$cp-color-data:#ab9fe3;
 
 // Connection-state colours (broadcast convention):
 //   filled point in the kind's colour = active, confirmed by NMOS
@@ -583,7 +584,7 @@ $cp-border: 1px solid transparent;
                         z-index: 12;
                     }
                 }
-                &.cp-bcp-ok::after   { background-color: $cp-color-green; }
+                &.cp-bcp-ok::after   { background-color: $cp-color-green; transform: scale(0.7); transform-origin: 100% 0; }
                 &.cp-bcp-warn::after { background-color: $cp-color-warn; }
                 &.cp-bcp-err::after  { background-color: $cp-color-red; }
             }
@@ -1468,6 +1469,9 @@ $cp-border: 1px solid transparent;
                         }
                     }
                     &.cp-health-ok::after   { background-color: $cp-color-green; }
+                    // Healthy is the normal case: a smaller dot, so the eye
+                    // goes to yellow and red. The corner stays where it was.
+                    &.cp-health-ok::after   { transform: scale(0.62); transform-origin: 100% 0; }
                     &.cp-health-warn::after { background-color: $cp-color-warn; }
                     &.cp-health-err::after  { background-color: $cp-color-red; }
 
@@ -1506,6 +1510,8 @@ $cp-border: 1px solid transparent;
                     transform: scale(calc(7 / (11 * 0.52)));
                     transform-origin: 100% 0;
                 }
+                // The smaller healthy dot, as on a filled point.
+                &.cp-health-ok::after { transform: scale(calc(0.62 * 7 / (11 * 0.52))); }
             }
             span {
                 &.active::before {
