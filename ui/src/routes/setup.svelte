@@ -1487,8 +1487,10 @@
           <p><strong>Pools by bandwidth:</strong> a sender gets its pair from the smallest pool whose
           limit covers its bitrate per leg (the limit included). Higher bitrates, and senders whose
           bitrate is unknown, go into the <em>default</em> pool. A full pool hands out nothing: the
-          sender keeps its address and the log says so. Leases stay where they are when you change the
-          pools; <em>Renew from Pool</em> sorts every active sender in again.</p>
+          sender keeps its address and the log says so. When a sender changes its format and its new
+          bitrate belongs in another pool, up or down, it moves there after 3&nbsp;s; its connected
+          receivers follow. An address set by hand, or one kept from before, stays. Leases stay where
+          they are when you change the pools; <em>Renew from Pool</em> sorts every active sender in again.</p>
         </HelpTip>
         <input type="checkbox" class="toggle setup-head-toggle" aria-label="Enable Multicast DHCP"
                bind:checked={formAutoMulticastEnabled} on:change={(e)=>{ markDirty(); openIfOn("multicast", e); }} />

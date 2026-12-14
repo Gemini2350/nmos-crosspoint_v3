@@ -13,8 +13,11 @@
  * default pool; settings.multicastPools adds pools with an upper bitrate
  * limit per leg. A sender gets its pair from the smallest pool whose limit
  * covers its bitrate, else — and when the bitrate is unknown — from the
- * default pool. A full pool hands out nothing (no spill into another pool),
- * and a lease stays where it is when pools or bitrates change; "Renew from
+ * default pool. A full pool hands out nothing (no spill into another pool).
+ * When a sender's known bitrate changes (a new format) so that it belongs in
+ * another pool, its lease moves there, up or down (bitrateMoves / moveToPool,
+ * 5.10); a lease the user set by hand or kept from before Multicast DHCP
+ * (outside every pool) stays. Changing the pools moves nothing; "Renew from
  * Pool" re-sorts.
  *
  * Categorisation (UI badge only — pools go by bitrate, not by category):
@@ -110,6 +113,10 @@ export class MulticastLeaseManager {
     // "<sender>|<pool>" already warned about a full pool — once, not on
     // every reconcile.
     private fullWarned: Set<string> = new Set();
+
+    // The pool each sender's last KNOWN bitrate called for: id → pool key.
+    // A change of it is a format change; an unknown bitrate leaves it.
+    private knownWant: Map<string, string> = new Map();
 
     // Senders whose lease was renewed: id → Leg 1 address of the old pair,
     // which they get back only when their pool has no other free pair.
@@ -479,6 +486,85 @@ export class MulticastLeaseManager {
         this.releaseLeases([senderId]);
         this.avoidPair.set(senderId, old.primaryIp);
         return old;
+    }
+
+    /**
+     * Senders whose known bitrate has just changed so that it calls for
+     * another pool than the one their lease lies in: a format change. The
+     * first known bitrate of a sender only records its pool -- a lease that
+     * was in the wrong pool before (pools changed) is left to "Renew from
+     * Pool". Passed over: an unknown bitrate, a lease with an address set by
+     * hand, and one outside every pool (kept from before Multicast DHCP).
+     */
+    bitrateMoves(): string[] {
+        const out: string[] = [];
+        if (!this.isEnabled()) return out;
+        const pools = this.getPools();
+        if (pools.length < 2) return out;
+        for (const id of Object.keys(this.leases)) {
+            const { mbps } = this.bitrateOf(id);
+            if (mbps === null) continue;
+            const want = poolForBitrate(pools, mbps);
+            if (!want) continue;
+            const before = this.knownWant.get(id);
+            this.knownWant.set(id, want.key);
+            if (before === undefined || before === want.key) continue;
+            if (this.misplaced(id, pools)) out.push(id);
+        }
+        return out;
+    }
+
+    /** The pool a movable lease lies in and the one its bitrate calls for,
+     *  when the two differ; null otherwise (see bitrateMoves). */
+    private misplaced(senderId: string, pools: Pool[]): { at: Pool, want: Pool } | null {
+        const lease = this.leases[senderId];
+        if (!lease) return null;
+        if (lease.overrideIp && Object.values(lease.overrideIp).some((ip) => !!ip)) return null;
+        const { mbps } = this.bitrateOf(senderId);
+        if (mbps === null) return null;
+        const at = poolOfIp(pools, lease.primaryIp), want = poolForBitrate(pools, mbps);
+        if (!at || !want || at.key === want.key) return null;
+        return { at, want };
+    }
+
+    /**
+     * Move a sender's lease into the pool its bitrate calls for: a new pair
+     * there first, the old one goes back only then -- a full pool leaves the
+     * lease as it is (warned once). Returns the old and the new pair, null
+     * when nothing moved (in its pool already, by now, or the pool is full).
+     */
+    moveToPool(senderId: string): { from: string, to: string } | null {
+        if (!this.isEnabled()) return null;
+        const pools = this.getPools();
+        const m = this.misplaced(senderId, pools);
+        if (!m) return null;
+        const lease = this.leases[senderId];
+        const { mbps } = this.bitrateOf(senderId);
+        const rate = mbps ? " (" + (Math.round(mbps * 100) / 100) + " Mbit/s)" : "";
+        const pair = this.allocatePair(m.want, senderId);
+        if (!pair) {
+            const k = senderId + "|" + m.want.key;
+            if (!this.fullWarned.has(k)) {
+                this.fullWarned.add(k);
+                SyncLog.log("warn", "Multicast Lease", "Sender " + senderId + rate + " belongs in pool " + poolTitle(m.want) +
+                    " now, which is full; it keeps " + lease.primaryIp + " / " + lease.secondaryIp + " in pool " + poolTitle(m.at) + ".");
+            }
+            return null;
+        }
+        const from = lease.primaryIp + " / " + lease.secondaryIp;
+        this.releaseIp(lease.primaryIp, senderId);
+        this.releaseIp(lease.secondaryIp, senderId);
+        lease.primaryIp = pair.primary;
+        lease.secondaryIp = pair.secondary;
+        this.claimIp(pair.primary, senderId);
+        this.claimIp(pair.secondary, senderId);
+        for (const k of Array.from(this.fullWarned)) { if (k.startsWith(senderId + "|")) this.fullWarned.delete(k); }
+        this.persist();
+        this.notifyChange();
+        const to = pair.primary + " / " + pair.secondary;
+        SyncLog.log("info", "Multicast Lease", "Sender " + senderId + rate + " moved from pool " + poolTitle(m.at) + " to pool " +
+            poolTitle(m.want) + ": " + from + " → " + to + ".");
+        return { from, to };
     }
 
     /** Release all leases for the given sender IDs (used on device delete). */

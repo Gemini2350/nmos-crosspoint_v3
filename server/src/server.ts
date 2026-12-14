@@ -401,6 +401,12 @@ try {
                 }
             }
         } catch (e) {}
+        // A sender whose format changed so that it belongs in another pool.
+        try {
+            for (const id of multicastLeaseManager.bitrateMoves()) {
+                if (NmosRegistryConnector.instance) NmosRegistryConnector.instance.followPoolLater(id);
+            }
+        } catch (e) {}
         publishLeaseSnapshotIfChanged();
     };
 } catch (e) {}

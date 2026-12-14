@@ -40,6 +40,9 @@ const fs = require("fs");
 
 
 
+/** How long a sender's new bitrate must hold before it moves pool. */
+const POOL_SETTLE_MS = 3000;
+
 /** What Auto-Activate Sender did to the legs of a sender that was on. */
 export interface LegsOn {
     legs: number[];                  // legs that were off, [] = nothing to do
@@ -2975,6 +2978,28 @@ export class NmosRegistryConnector {
     public retryLease(senderId:string){
         try{ this.reconcileSenderWithLease(senderId); }catch(e){}
     }
+
+    /**
+     * A sender whose new format calls for another pool (bitrateMoves): after
+     * the format has settled for POOL_SETTLE_MS -- a device may pass through
+     * several flows on the way -- its lease moves there and the sender is
+     * patched to the new pair. Its receivers follow whatever the Setup
+     * switch says: the move is ours, they must not lose the stream to it.
+     */
+    public followPoolLater(senderId:string){
+        const t = this.poolFollow.get(senderId);
+        if(t){ clearTimeout(t); }
+        this.poolFollow.set(senderId, setTimeout(()=>{
+            this.poolFollow.delete(senderId);
+            try{
+                const manager = MulticastLeaseManager.instance;
+                const sender = this.nmosState.senders[senderId];
+                if(!manager || !sender || !usesMulticastLease(sender)){ return; }
+                if(manager.moveToPool(senderId)){ this.reconcileSenderWithLease(senderId, true); }
+            }catch(e){}
+        }, POOL_SETTLE_MS));
+    }
+    private poolFollow: Map<string, any> = new Map();
 
     /**
      * "0.0.0.0" typed as a sender's multicast (sender window, Details): its
