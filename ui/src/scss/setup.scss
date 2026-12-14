@@ -488,6 +488,15 @@
         .setup-bcp-ok::after   { background-color: #46aa14; transform: scale(0.7); transform-origin: 100% 0; }
         .setup-bcp-warn::after { background-color: #f59e0b; }
         .setup-bcp-err::after  { background-color: #e21e1e; }
+        .setup-bcp-devdot {
+            display: inline-block;
+            align-self: center;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+        }
+        .setup-bcp-devdot-warn { background-color: #f59e0b; }
+        .setup-bcp-devdot-err  { background-color: #e21e1e; }
         .setup-bcp-count {
             display: inline-flex;
             align-items: center;

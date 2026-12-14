@@ -267,39 +267,20 @@ $cp-border: 1px solid transparent;
         // that read as a link.
         .cp-node-name { }
 
-        // BCP-008 health badge next to sender/receiver labels: amber
-        // triangle = partially healthy, red circle = unhealthy. Green is
-        // deliberately unmarked — no news is good news. On device level a
-        // counter of affected flows sits next to the icon.
-        // Same pill as the other counters: black, small, round — only the
-        // digits keep the colour of the worst state, so the level is still
-        // readable without a second symbol next to the name.
+        // BCP-008 health of a folded device: a dot in the place of the
+        // essence glyph, yellow when one of its senders / receivers is
+        // partially healthy, red when one is unhealthy (the worst wins); how
+        // many is in the tooltip. Green is deliberately unmarked: a device
+        // only stands out when something is wrong. 8px like the glyph dots,
+        // centred on the glyph column (5.09; a number in a pill before).
         .cp-mon {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            min-width: 15px;
-            height: 14px;
-            padding: 0 3px;
-            border-radius: 7px;
-            background-color: theme('colors.neutral-900');
-            box-sizing: content-box;
-            // Rode the text baseline and sat 2.5px below the row's middle.
-            // `vertical-align: middle` does not fix it — that aligns to the
-            // parent's x-height, not to the line box the cell is built on —
-            // so the measured remainder is taken off directly (rows only; the
-            // sender header sits right already).
-            vertical-align: middle;
-            gap: 1px;
-            margin: 0 3px;
-            font-size: 10px;
-            line-height: 14px;
-            font-weight: 700;
-            vertical-align: middle;
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
             cursor: default;
-            svg { width: 14px; height: 14px; }
-            &.cp-mon-warn { color: $cp-color-warn; }
-            &.cp-mon-err  { color: $cp-color-red; }
+            &.cp-mon-warn { background-color: $cp-color-warn; }
+            &.cp-mon-err  { background-color: $cp-color-red; }
         }
 
         // BCP-008 status symbol — same box style as the AUDIO/VIDEO/ANC
@@ -309,7 +290,6 @@ $cp-border: 1px solid transparent;
         // opens the detail modal with per-domain counters + reset.
         // Written as .cp-type.cp-status so the plain heart overrides the
         // .cp-type tile background regardless of source order.
-        tbody td.cp-line-stick .cp-mon { position: relative; top: -2.5px; }
 
         // The counter is pinned to the END of the label, not carried along by
         // the text: inside the flow a long device name pushed it past the
@@ -322,18 +302,20 @@ $cp-border: 1px solid transparent;
         // the label it was pinned 14px further left (measured: glyph 224,
         // number 209.5) and clipped by the label's overflow on long names.
         tbody td.cp-line-stick .cp-mon {
-            // A PILL, not a 20px square — forcing it into the glyph's box made
-            // it a rounded block. It keeps the counter proportions and is
-            // nudged onto the glyph's centre line instead.
+            // Centred on the glyph of the flow rows: the glyph box is 20px
+            // with 4px margin and sits 2px low, so the 8px dot takes 10px
+            // margin across and 8px down -- the same centre, measured.
             position: relative;
-            top: 5px;
+            top: 8px;
             vertical-align: top;
-            margin: 4px;
+            margin: 4px 10px;
         }
         thead th .cp-label .cp-mon {
+            // On the centre line of the column's glyphs, measured: the label
+            // ends 8px above the column's bottom and sits 3px right of it.
             position: absolute;
-            bottom: 17px;          /* same centre line as the glyph (20px box vs 14px pill) */
-            left: 50%;
+            bottom: 16px;
+            left: calc(50% - 3px);
             transform: translateX(-50%);
             margin: 0;
         }
@@ -1046,35 +1028,6 @@ $cp-border: 1px solid transparent;
                     // gap above the name that the grid lines ran straight past.
                     margin:(-$cp-sizePP) auto (-$cp-sizePP) auto;
                     align-self: flex-start;
-
-                    // The sender header is rotated (vertical-rl), so the
-                    // badge inherited that: icon and counter stacked along
-                    // the column and `margin: 0 3px` put its spacing on the
-                    // CROSS axis — leaving no gap to the last letter while
-                    // nudging it off centre. Render the badge itself
-                    // horizontally (icon + count side by side, like the
-                    // receiver side) and move the spacing onto the text
-                    // flow axis.
-                    // Render the badge horizontally (icon + count side by
-                    // side, exactly like the receiver side) and put its
-                    // spacing on the text-flow axis. Inheriting the rotation
-                    // stacked icon over count, pushed the box ~5px off the
-                    // column centre and left `margin: 0 3px` on the cross
-                    // axis — so it sat glued to the last letter. Upright
-                    // numerals in this rotated header are the established
-                    // pattern (see .cp-status-count).
-                    .cp-mon {
-                        // Upright numerals in the rotated header — the rest of
-                        // the pill is EXACTLY the receiver one now. The old
-                        // width / margin override here (from the days of the
-                        // triangle-plus-count badge) made the black pill wider
-                        // than on the receiver side and pushed it off centre.
-                        writing-mode: horizontal-tb;
-                        text-orientation: initial;
-                        justify-content: center;
-                        gap: 1px;
-                        font-size: 10px;
-                    }
                 }
                 // Same on this axis: the card started 4px below the top edge
                 // of the column while the hover tint runs the full height.
@@ -1690,11 +1643,6 @@ html[data-theme="light"] {
     
             // The counters are a soft grey here, not near-black: on a light
             // page the black pill hit far harder than the number deserves.
-            // The state colour stays on the digits, so amber and red still
-            // read at a glance.
-            .cp-mon {
-                background-color: theme('colors.base-300');
-            }
             .cp-status-count {
                 background-color: theme('colors.neutral-400');
                 color: theme('colors.base-100');

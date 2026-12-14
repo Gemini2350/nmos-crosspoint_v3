@@ -1333,6 +1333,7 @@
         <div class="setup-bcp-row"><span class="setup-bcp-sw"><span class="setup-bcp-pt setup-bcp-video setup-bcp-warn"></span></span><span>Yellow dot: partially healthy.</span></div>
         <div class="setup-bcp-row"><span class="setup-bcp-sw"><span class="setup-bcp-pt setup-bcp-video setup-bcp-err"></span></span><span>Red dot: unhealthy.</span></div>
         <div class="setup-bcp-row"><span class="setup-bcp-sw"><span class="setup-bcp-pt setup-bcp-video"></span></span><span>No dot: the device offers no BCP-008 monitor, or the stream is not running.</span></div>
+        <div class="setup-bcp-row"><span class="setup-bcp-sw"><span class="setup-bcp-devdot setup-bcp-devdot-warn"></span><span class="setup-bcp-devdot setup-bcp-devdot-err"></span></span><span>Dot at a folded device: one of its streams is yellow or red; the tooltip says how many.</span></div>
         <div class="setup-bcp-row"><span class="setup-bcp-sw"><span class="setup-bcp-count">2</span></span><span>Number at a symbol: changes to a worse state since the last counter reset.</span></div>
         <div class="setup-bcp-row setup-bcp-note"><span class="setup-bcp-sw"></span><span>An empty point shows the worst state of the connections behind it, green only when all of them are monitored and healthy. Switched off: the points only show what flows, without dots and numbers.</span></div>
       </div>
