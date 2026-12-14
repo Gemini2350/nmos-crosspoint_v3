@@ -1,5 +1,6 @@
 import { normalisePoolDefs, poolName } from "./multicastPools";
 import { normaliseVirtualDevices, assignSenderDevices, normaliseRegistration } from "./virtualDevices";
+import { normaliseGateways } from "./gateway/gatewayModel";
 
 export function parseSettings(settings:any){
 
@@ -384,6 +385,9 @@ export function parseSettings(settings:any){
         delete settings.dnsPush;
     }
 
+
+    // Gateways: senders mirrored as devices into other registries (5.11).
+    settings.gateways = normaliseGateways(settings.gateways, mkUuid);
 
     return settings;
 }

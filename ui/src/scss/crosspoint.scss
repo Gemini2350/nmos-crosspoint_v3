@@ -25,13 +25,14 @@ $cp-gutter: 8px;
 $cp-color-grey:#aaaaaa;
 $cp-color-dark-grey:#333333;
 // The colour of a crosspoint and of an essence glyph says WHAT flows:
-// video blue, audio pink, data violet (ANC and every other kind: IS-07
-// events, mux), all in pastel so a full matrix stays calm (5.08). How it is
+// video blue, audio orchid, data blue-violet (ANC and every other kind:
+// IS-07 events, mux), all in pastel so a full matrix stays calm (5.08; audio
+// pink until 5.11, the user wanted it away from red, yellow and green). How it is
 // doing is a separate dot (BCP-008), so the status colours green / yellow /
 // red never paint a whole point; they stay strong, a problem must stand out.
 $cp-color-video:#7cbde6;
-$cp-color-audio:#e79bbd;
-$cp-color-data:#ab9fe3;
+$cp-color-audio:#cf92e0;
+$cp-color-data:#9fa8e8;
 
 // Connection-state colours (broadcast convention):
 //   filled point in the kind's colour = active, confirmed by NMOS

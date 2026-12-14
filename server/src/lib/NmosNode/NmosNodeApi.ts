@@ -532,6 +532,9 @@ export class NmosNodeApi {
      */
     private detectedAdvertiseHost: string = "";
 
+    /** The address this host is reached at (the gateways advertise it too). */
+    public advertiseHost(): string { return this.computeAdvertiseHost(); }
+
     private computeAdvertiseHost(): string {
         let cfg:string = (this.settings?.virtualNode?.advertiseHost || "").trim();
         if(cfg) return cfg;

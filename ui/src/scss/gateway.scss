@@ -1,0 +1,123 @@
+// Gateways (5.11): the Setup section, the gateway and device windows, and the
+// selection on the Details page. Theme colours, the status dots as the Setup
+// page draws them elsewhere.
+
+$gw-ok: #46aa14;
+$gw-warn: #f59e0b;
+$gw-err: #e21e1e;
+
+.gw-dot {
+    display: inline-block;
+    flex: none;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background-color: theme('colors.neutral-400');
+    &.gw-dot-ok   { background-color: $gw-ok; }
+    &.gw-dot-warn { background-color: $gw-warn; }
+    &.gw-dot-err  { background-color: $gw-err; }
+}
+
+// ----- Windows -----
+.gw-dialog {
+    .gw-box {
+        max-width: 40rem;
+        padding: 22px 24px 20px 24px;
+        &.gw-box-wide { max-width: 50rem; }
+    }
+    .gw-close { position: absolute; right: 12px; top: 12px; }
+    .gw-title { font-size: 1.1rem; font-weight: 700; }
+    .gw-sub { font-size: 13px; opacity: 0.65; margin: 3px 0 14px; }
+    .gw-fields {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px 14px;
+        margin-bottom: 14px;
+    }
+    .gw-field {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+        > span { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.55; }
+        input.input, select { width: 100%; }
+    }
+    .gw-list {
+        display: grid;
+        grid-template-columns: auto minmax(140px, 1fr) minmax(150px, 1.1fr) auto auto;
+        column-gap: 12px;
+        row-gap: 6px;
+        align-items: center;
+    }
+    .gw-h { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.55; }
+    .gw-order { display: inline-flex; gap: 0; .btn { padding: 0 3px; min-height: 1.5rem; height: 1.5rem; } }
+    .gw-orig { font-size: 13px; opacity: 0.75; min-width: 0; overflow-wrap: anywhere; }
+    .gw-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; white-space: nowrap; }
+    .gw-x { opacity: 0.6; }
+    .gw-note { font-size: 12px; opacity: 0.65; margin-top: 12px; code { font-size: 11.5px; } }
+    .gw-error { color: $gw-err; font-size: 13px; margin-top: 10px; }
+    .gw-foot { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+    .gw-gap { flex: 1; }
+    .gw-danger { color: $gw-err; }
+}
+
+// ----- Setup > Gateways -----
+.gw-cards { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 10px; }
+.gw-card {
+    border: 1px solid theme('colors.base-300');
+    border-radius: 10px;
+    padding: 10px 12px;
+    .gw-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .gw-name { font-size: 15px; font-weight: 700; }
+    .gw-meta { font-size: 12.5px; opacity: 0.65; font-variant-numeric: tabular-nums; }
+    .gw-gap { flex: 1; }
+    .gw-status { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 6px 0 2px; overflow-wrap: anywhere; }
+    .gw-devs {
+        display: grid;
+        grid-template-columns: auto 1fr auto auto;
+        column-gap: 14px;
+        row-gap: 2px;
+        align-items: center;
+        margin-top: 6px;
+        font-size: 13.5px;
+    }
+    .gw-dev-name { font-weight: 600; }
+    .gw-dim { opacity: 0.6; }
+    .gw-warn { color: #b45309; }
+    .gw-none { font-size: 13px; opacity: 0.6; margin-top: 6px; }
+}
+
+// ----- Details: selecting senders -----
+.det-flow-name .gw-check { margin-right: 10px; flex: none; vertical-align: middle; }
+.gw-bar {
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: 24px;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background-color: theme('colors.base-200');
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+    font-size: 14px;
+    .gw-pick { position: relative; }
+    .gw-pick-menu {
+        position: absolute;
+        bottom: calc(100% + 8px);
+        left: 0;
+        min-width: 240px;
+        max-height: 50vh;
+        overflow: auto;
+        padding: 6px;
+        border-radius: 10px;
+        background-color: theme('colors.base-100');
+        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+        button { display: block; width: 100%; text-align: left; padding: 6px 10px; border-radius: 6px; font-size: 13.5px; }
+        button:hover { background-color: theme('colors.base-200'); }
+        .gw-pick-gw { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.55; padding: 6px 10px 2px; }
+        .gw-pick-none { font-size: 13px; opacity: 0.6; padding: 6px 10px; }
+    }
+}

@@ -15,6 +15,7 @@ A web-based NMOS controller for ST 2110, AES67 and MXL networks: see every devic
 - **Audio monitor:** listen to any audio sender in the browser, optionally via a probe in the media network.
 - **Aliases, hide, forget:** rename devices and flows, hide what you don't need, remove offline devices.
 - **Virtual senders:** devices without NMOS join the matrix with their SDP.
+- **Gateways:** publish chosen senders as a device in another registry. The mirrors follow their originals and can be connected over there, not changed. One Node per gateway, on a port of its own.
 - **Web UI links and DDNS:** open a device's own web page in one click, and push device names to your DNS server.
 - **Single sign-on:** optionally via an OpenID Connect provider, beside the local accounts; its groups or roles map onto the crosspoint's own. See [docs/oidc.md](docs/oidc.md).
 

@@ -6,8 +6,11 @@
     import { Icon, MagnifyingGlass, Pencil, ChevronRight,
        VideoCamera, Microphone, DocumentText,
        CodeBracketSquare, ArrowTopRightOnSquare,
-       ChevronDoubleDown, ChevronDoubleUp, ArrowsRightLeft, Eye, EyeSlash, Tag
+       ChevronDoubleDown, ChevronDoubleUp, ArrowsRightLeft, Eye, EyeSlash, Tag, CheckCircle
      } from "svelte-hero-icons";
+    import GatewayDeviceDialog from "../lib/GatewayDeviceDialog.svelte";
+    import { senderNames } from "../lib/gateway";
+    import type { Gateway } from "../lib/gateway";
 
     import ScrollArea from "../lib/ScrollArea.svelte";
     import { getSearchTokens, tokenSearch } from "../lib/functions";
@@ -84,6 +87,36 @@
     // IS-07 values per flow id (server: publishEventState), empty while the
     // Event & Tally monitor is off.
     let syncEvents:Subject<any>;
+
+    // ----- Gateways (5.11): senders picked here become a device in another registry -----
+    let syncGateways:Subject<any>;
+    let gateways:Gateway[] = [];
+    let gatewayDeviceDialog:GatewayDeviceDialog;
+    let selecting = false;
+    let selected:Set<string> = new Set();     // NMOS ids of the ticked senders
+    let pickOpen = false;
+    $: gwNames = senderNames(sourceState);
+    function toggleSelecting(){
+      selecting = !selecting;
+      selected = new Set();
+      pickOpen = false;
+    }
+    function toggleSel(id:string){
+      const next = new Set(selected);
+      if(next.has(id)) next.delete(id); else next.add(id);
+      selected = next;
+    }
+    function endSelecting(){ selecting = false; selected = new Set(); pickOpen = false; }
+    function newGatewayDevice(){
+      const picked = Array.from(selected);
+      endSelecting();
+      gatewayDeviceDialog.open(null, gateways[0]?.id || "", picked);
+    }
+    function addToGatewayDevice(g:Gateway, d:any){
+      const picked = Array.from(selected);
+      endSelecting();
+      gatewayDeviceDialog.open(d, g.id, picked);
+    }
     let eventFlows:any = {};
     let syncSetup:Subject<any>;
 
@@ -574,6 +607,10 @@
         sourceState = obj;
         scheduleRebuild();
       });
+      syncGateways = ServerConnector.sync("gateways");
+      syncGateways.subscribe((obj:any)=>{
+        if(obj && Array.isArray(obj.gateways)){ gateways = obj.gateways; }
+      });
       syncEvents = ServerConnector.sync("eventState")
       syncEvents.subscribe((obj:any)=>{
         eventFlows = (obj && obj.flows) ? obj.flows : {};
@@ -606,6 +643,8 @@
       try{syncSetup && syncSetup.unsubscribe();}catch(e){}
       try{syncEvents && syncEvents.unsubscribe();}catch(e){}
       try{ServerConnector.unsync("eventState");}catch(e){}
+      try{syncGateways && syncGateways.unsubscribe();}catch(e){}
+      try{ServerConnector.unsync("gateways");}catch(e){}
       try{ServerConnector.unsync("setupConfig");}catch(e){}
     });
 
@@ -1151,6 +1190,13 @@
           <span>{allExpanded ? "Collapse all" : "Expand all"}</span>
         </button>
       </li>
+      <li>
+        <button class="det-select" class:active={selecting} on:click={toggleSelecting}
+                use:OverlayMenuService.tooltip data-tooltip={selecting ? "Stop selecting" : "Select senders for a gateway device (another registry)"}>
+          <Icon src={CheckCircle}></Icon>
+          <span>Select</span>
+        </button>
+      </li>
       {#if (sourceState?.groupTagNames || []).length > 0}
       <li>
         <label class="det-group-by" use:OverlayMenuService.tooltip
@@ -1340,6 +1386,10 @@
                     </td>
                     <td class="det-cell-name">
                       <div class="det-flow-name">
+                        {#if selecting && flow.nmosId && flow.transport === "rtp"}
+                          <input type="checkbox" class="checkbox checkbox-sm gw-check" checked={selected.has(flow.nmosId)}
+                                 on:change={()=>toggleSel(flow.nmosId)} aria-label={"Select " + flow.alias} />
+                        {/if}
                         {#if !flow.available}
                           <span class="det-flow-dot det-flow-dot-error"
                                 use:OverlayMenuService.tooltip
@@ -1694,3 +1744,27 @@
 
 
   <RenameDialog bind:this={renameDialog} />
+  <GatewayDeviceDialog bind:this={gatewayDeviceDialog} {gateways} names={gwNames} />
+  {#if selecting}
+    <div class="gw-bar">
+      <strong>{selected.size} {selected.size === 1 ? "sender" : "senders"} selected</strong>
+      <button class="btn btn-sm btn-primary" disabled={selected.size === 0} on:click={newGatewayDevice}>New device from selection…</button>
+      <span class="gw-pick">
+        <button class="btn btn-sm" disabled={selected.size === 0} on:click={()=>{ pickOpen = !pickOpen; }}>Add to device…</button>
+        {#if pickOpen}
+          <div class="gw-pick-menu">
+            {#each gateways as g (g.id)}
+              <div class="gw-pick-gw">{g.name}</div>
+              {#each g.devices as d (d.id)}
+                <button on:click={()=>addToGatewayDevice(g, d)}>{d.name} <span class="opacity-60">· {d.senders.length}</span></button>
+              {/each}
+              {#if g.devices.length === 0}<div class="gw-pick-none">No devices yet</div>{/if}
+            {/each}
+            {#if gateways.length === 0}<div class="gw-pick-none">No gateway yet: add one on the Setup page.</div>{/if}
+          </div>
+        {/if}
+      </span>
+      <span class="opacity-60 text-sm">RTP senders only</span>
+      <button class="btn btn-sm btn-ghost" on:click={endSelecting}>Cancel</button>
+    </div>
+  {/if}

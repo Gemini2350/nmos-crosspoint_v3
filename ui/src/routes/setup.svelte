@@ -6,6 +6,10 @@
 
     import { Icon, ExclamationTriangle, CheckCircle, Plus, Trash, ServerStack, ChevronRight } from "svelte-hero-icons";
     import HelpTip from "../lib/HelpTip.svelte";
+    import GatewayDialog from "../lib/GatewayDialog.svelte";
+    import GatewayDeviceDialog from "../lib/GatewayDeviceDialog.svelte";
+    import { gatewayLine, offlineCount, senderNames, saveGateway } from "../lib/gateway";
+    import type { Gateway } from "../lib/gateway";
     import Logo from "../lib/Logo.svelte";
     import { bitrateTip } from "../lib/bitrate";
 
@@ -198,6 +202,27 @@
     let syncLeases:Subject<any>;
     let syncCrosspoint:Subject<any>;
     let syncDnsPushed:Subject<any>;
+    // Gateways (5.11): their settings and how they do, from the server.
+    let syncGateways:Subject<any>;
+    let gateways:Gateway[] = [];
+    let gwNames:{ [uuid:string]: string } = {};
+    let gatewayDialog:GatewayDialog;
+    let gatewayDeviceDialog:GatewayDeviceDialog;
+    $: gwRegistered = gateways.filter((g) => g.enabled && g.state === "registered").length;
+    $: gwFailed = gateways.filter((g) => g.enabled && (g.problem || g.listen || g.state === "error")).length;
+    // The switch on a card: saved at once, a refusal shown on the card.
+    let gwToggleError:{ [id:string]: string } = {};
+    function toggleGateway(g:Gateway, on:boolean){
+      gwToggleError = { ...gwToggleError, [g.id]: "" };
+      saveGateway({ id: g.id, name: g.name, enabled: on, registryHost: g.registry.host, registryPort: g.registry.port, port: g.port, advertise: g.advertise })
+        .catch((e:any) => { gwToggleError = { ...gwToggleError, [g.id]: e.message }; gateways = gateways; });
+    }
+    function nextGatewayPort():number{
+      const used = new Set(gateways.map((g) => g.port));
+      let p = 18200;
+      while(used.has(p)) p++;
+      return p;
+    }
     let syncConnState:Subject<any>;
     // One entry per registry the server currently knows: {ip, port, source,
     // priority, connected:[{endpoint, connected}]} — from the
@@ -273,7 +298,7 @@
     // open is remembered per browser (a convenience, nothing on the server);
     // on a first visit they are all folded.
     const FOLD_KEY = "nmos_crosspoint_setup_open";
-    const FOLD_IDS = ["registry", "gmid", "bcp008", "events", "audio", "multicast", "virtual", "weblinks", "ddns", "sso", "login"];
+    const FOLD_IDS = ["registry", "gmid", "bcp008", "events", "audio", "multicast", "virtual", "gateways", "weblinks", "ddns", "sso", "login"];
     function readFolds():{[id:string]:boolean}{
       try{
         const v = JSON.parse(localStorage.getItem(FOLD_KEY) || "{}");
@@ -401,7 +426,12 @@
       syncCrosspoint.subscribe((obj:any)=>{
         if(obj){
           detectedDevices = Array.isArray(obj.detectedDevices) ? obj.detectedDevices : [];
+          gwNames = senderNames(obj);
         }
+      });
+      syncGateways = ServerConnector.sync("gateways");
+      syncGateways.subscribe((obj:any)=>{
+        if(obj && Array.isArray(obj.gateways)){ gateways = obj.gateways; }
       });
       // Inventory of currently-pushed DNS entries (updated by the
       // DnsPushService whenever a push, update or remove succeeds).
@@ -444,6 +474,8 @@
       try{ServerConnector.unsync("crosspoint");}catch(e){}
       try{syncDnsPushed && syncDnsPushed.unsubscribe();}catch(e){}
       try{ServerConnector.unsync("dnsPushed");}catch(e){}
+      try{syncGateways && syncGateways.unsubscribe();}catch(e){}
+      try{ServerConnector.unsync("gateways");}catch(e){}
       try{syncConnState && syncConnState.unsubscribe();}catch(e){}
       try{ServerConnector.unsync("nmosConnectionState");}catch(e){}
       try{syncProbeState && syncProbeState.unsubscribe();}catch(e){}
@@ -1826,6 +1858,78 @@
         </button>
       </div>
     </section>
+
+
+    <section class="setup-section" class:setup-folded={!openSections.gateways}>
+      <div class="setup-section-head setup-head-fold" use:foldHead={"gateways"}>
+        <button type="button" class="setup-fold" aria-expanded={!!openSections.gateways}
+                aria-label="Show or hide Gateways"><Icon src={ChevronRight} /></button>
+        <h3>Gateways</h3>
+        <HelpTip label="About gateways">
+          <p>A gateway publishes senders of this registry as devices in <strong>another</strong> registry: one
+          NMOS Node per gateway, registered at the Registration API you enter (by hand: DNS-SD would find our own
+          registry). Build a device on the Details page: <em>Select</em>, tick the senders, <em>New device from
+          selection</em>.</p>
+          <p>Every sender over there is a mirror of its original here, with its own IDs (the same after every
+          restart) and the tag <code>urn:x-nmos-federation:alias-of</code> naming the original. Its SDP is the
+          original's; when the original changes format, multicast or switches on and off, the mirror follows. An
+          original that is gone leaves its mirror registered, inactive.</p>
+          <p>The other side can connect to the mirrors but not change them: IS-05 refuses other parameters and
+          switching (400 and 500, as IS-05 lists them).</p>
+          <p>Each gateway serves its Node on a port of its own: a Node is found by address and port alone. In
+          Docker, publish that port and set the announced address to the host's, unless the container runs with
+          the host's network.</p>
+        </HelpTip>
+        {#if gateways.length > 0}
+          <span class="setup-summary">
+            <span class={"setup-dot " + (gwFailed > 0 ? "setup-dot-error" : gwRegistered > 0 ? "setup-dot-success" : "setup-dot-warning")}></span>
+            <span>{gateways.length} {gateways.length === 1 ? "gateway" : "gateways"} · {gwRegistered} registered</span>
+          </span>
+        {/if}
+      </div>
+
+      <p class="setup-section-text">Senders of this registry, published as devices in another registry. Build a device on
+        the Details page: <em>Select</em>, tick the senders, <em>New device from selection</em>. The other side can connect
+        to them, not change them.</p>
+
+      <div class="gw-cards">
+        {#each gateways as g (g.id)}
+          {@const st = gatewayLine(g)}
+          <div class="gw-card">
+            <div class="gw-head">
+              <span class="gw-name">{g.name}</span>
+              <span class="gw-meta">registry {g.registry.host || "—"}:{g.registry.port || "—"} · Node on port {g.port || "—"}</span>
+              <span class="gw-gap"></span>
+              <input type="checkbox" class="toggle toggle-sm" checked={g.enabled} aria-label={"Gateway " + g.name + " on"}
+                     on:change={(e)=>toggleGateway(g, e.currentTarget.checked)} />
+              <button class="btn btn-ghost btn-sm" on:click={()=>gatewayDialog.open(g)}>Edit</button>
+            </div>
+            <div class="gw-status"><i class={"gw-dot gw-dot-" + st.tone}></i><span>{st.text}</span></div>
+            {#if gwToggleError[g.id]}<div class="gw-status gw-warn">{gwToggleError[g.id]}</div>{/if}
+            {#if g.devices.length > 0}
+              <div class="gw-devs">
+                {#each g.devices as d (d.id)}
+                  {@const off = offlineCount(d)}
+                  <span class="gw-dev-name">{d.name}</span>
+                  <span class="gw-dim">{d.senders.length} {d.senders.length === 1 ? "sender" : "senders"}</span>
+                  <span class="gw-warn">{g.enabled && off > 0 ? off + " not mirrored or offline" : ""}</span>
+                  <button class="btn btn-ghost btn-xs" on:click={()=>gatewayDeviceDialog.open(d, g.id)}>Open</button>
+                {/each}
+              </div>
+            {:else}
+              <div class="gw-none">No devices yet — build one on the Details page with <em>Select</em>.</div>
+            {/if}
+          </div>
+        {/each}
+      </div>
+      <div class="vendor-actions-row">
+        <button class="btn btn-sm" on:click={()=>gatewayDialog.open(null, nextGatewayPort())}>
+          <Icon src={Plus} /> Gateway
+        </button>
+      </div>
+    </section>
+    <GatewayDialog bind:this={gatewayDialog} />
+    <GatewayDeviceDialog bind:this={gatewayDeviceDialog} {gateways} names={gwNames} />
 
 
     <section class="setup-section" class:setup-folded={!openSections.weblinks}>

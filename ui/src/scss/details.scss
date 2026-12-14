@@ -1,9 +1,9 @@
 // Colors aligned with crosspoint.scss: video sky blue, audio emerald,
 // data violet — hue tells you what flows, status has colours of its own.
 $det-color-video: #7cbde6;
-$det-color-audio: #e79bbd;
-$det-color-audio-fill: #e79bbd;
-$det-color-data:  #ab9fe3;
+$det-color-audio: #cf92e0;
+$det-color-audio-fill: #cf92e0;
+$det-color-data:  #9fa8e8;
 
 .details-page {
 
@@ -618,8 +618,8 @@ $det-color-data:  #ab9fe3;
         }
     }
 
-    // ----- Expand-all button in the filter bar -----
-    .det-expand-all {
+    // ----- Expand-all and Select buttons in the filter bar -----
+    .det-expand-all, .det-select {
         display: flex;
         align-items: center;
         gap: 6px;
@@ -631,6 +631,8 @@ $det-color-data:  #ab9fe3;
         svg { width: 16px; height: 16px; }
         &:hover { background-color: theme('colors.base-300'); }
     }
+    // Select (gateway devices): on while senders are being picked.
+    .det-select.active { font-weight: 600; }
     // "Forget offline (n)" — same red pill as the per-device Forget
     // buttons, pinned to the right end of the toolbar.
     .det-forget-offline-li {
@@ -684,7 +686,7 @@ html[data-theme="light"] {
             color: theme('colors.slate.500');
             &:hover { background-color: theme('colors.base-300'); color: theme('colors.slate.700'); }
         }
-        .det-expand-all, .det-group-by { color: theme('colors.slate.600'); }
+        .det-expand-all, .det-select:not(.active), .det-group-by { color: theme('colors.slate.600'); }
         .det-sec-tx { color: theme('colors.green.600'); }
         .det-sec-rx { color: theme('colors.sky.600');   }
         .det-node-name { color: theme('colors.slate.600'); }

@@ -41,6 +41,8 @@ import { devicesFromInput, registrationFromInput, normaliseRegistration } from "
 import { OidcSignIn, parseOidcConfig, mountOidcRoutes, testProvider } from "./lib/oidc";
 import { ssoView, ssoBlockFromInput, sameSignIn } from "./lib/ssoSettings";
 import { listenAddress } from "./lib/listenAddress";
+import { GatewayManager } from "./lib/gateway/gatewayManager";
+import { GATEWAY_FIRST_PORT, gatewayProblem } from "./lib/gateway/gatewayModel";
 
 
 
@@ -255,6 +257,17 @@ setTimeout(async () => {
     }
 }, 2000);
 
+// Gateways: chosen senders mirrored as devices into other registries, one
+// Node per target registry on a port of its own (gateway/gatewayManager.ts).
+const gatewayManager = new GatewayManager(settings, () => nmosNodeApi.advertiseHost(), () => serverAddress);
+const gatewaysSync: SyncObject = new SyncObject("gateways", { gateways: [] });
+gatewayManager.onStatus = () => {
+    try{ gatewaysSync.setState({ gateways: gatewayManager.status() }); }catch(e){}
+};
+setTimeout(() => {
+    gatewayManager.setSettings(settings).catch((e:any) => SyncLog.log("error", "Gateway", "Start failed: " + (e?.message || e)));
+}, 2500);
+
 // Hook into the live registry switch: tear down our registration on the
 // old registry, then re-register on the new one. NmosRegistryConnector
 // already calls `reconnectStaticRegistries()` on a settings change — we
@@ -393,6 +406,8 @@ multicastLeaseManager.setOnChange(() => {
 try {
     crosspoint.onStateUpdated = () => {
         bitrateIndex = buildBitrateIndex();
+        // Gateways follow every change of the senders they mirror.
+        try { gatewayManager.update((NmosRegistryConnector.instance as any)?.nmosState); } catch (e) {}
         // Leases that waited for a sender's bitrate (pools by bandwidth).
         try {
             for (const id of multicastLeaseManager.getSendersWaitingForBitrate()) {
@@ -613,6 +628,7 @@ nmosNodeRegistration.onStatus = () => {
 // Signed-in users only: it shows registry, vendor profiles, virtual sender
 // SDPs and DDNS details, nothing for a browser that has not logged in.
 server.addSyncObject("setupConfig","global",setupConfigSync);
+server.addSyncObject("gateways","global",gatewaysSync);
 
 // Refresh the setupConfig SyncObject when the crosspoint abstraction
 // renames a virtual sender (alias change on the Details page). Keeps the
@@ -1433,6 +1449,85 @@ server.addRoute("GET", "flowInfo","global" , (client: WebsocketClient, query:str
             reject("missing flow Id");
         }
         
+    });
+});
+
+// ----- Gateways (Setup "Gateways", Details selection, device window) -----
+function saveGateways(next: any[]): string {
+    settings.gateways = GatewayManager.normalise(next);
+    try{
+        fs.writeFileSync("./config/settings.json", JSON.stringify(settings, null, 4));
+    }catch(e:any){
+        SyncLog.log("error", "Settings", "Failed to write ./config/settings.json: " + e.message);
+        return "Could not write settings.json: " + e.message;
+    }
+    gatewayManager.setSettings(settings).catch(()=>{});
+    return "";
+}
+function gatewayCopy(): any[] { return JSON.parse(JSON.stringify(settings.gateways || [])); }
+
+server.addRoute("POST", "gatewaySave","global", (client: WebsocketClient, query:string[], postData: any) => {
+    return new Promise((resolve, reject) => {
+        const list = gatewayCopy();
+        const port = (v:any) => { const n = Number(v); return Number.isInteger(n) && n > 0 && n < 65536 ? n : 0; };
+        let g = list.find((x:any) => x.id === postData?.id);
+        if(!g){
+            const used = new Set(list.map((x:any) => x.port).concat([Number(settings?.server?.port)]));
+            let free = GATEWAY_FIRST_PORT;
+            while(used.has(free)) free++;
+            g = { id: require("crypto").randomUUID(), name: "", enabled: false, registry: { host: "", port: 0 }, port: free, advertise: "", devices: [] };
+            list.push(g);
+        }
+        if(typeof postData?.name === "string") g.name = postData.name;
+        if(typeof postData?.enabled === "boolean") g.enabled = postData.enabled;
+        if(postData?.registryHost !== undefined) g.registry.host = String(postData.registryHost || "").trim();
+        if(postData?.registryPort !== undefined) g.registry.port = port(postData.registryPort);
+        if(postData?.port !== undefined) g.port = port(postData.port);
+        if(postData?.advertise !== undefined) g.advertise = String(postData.advertise || "").trim();
+        const problem = gatewayProblem(GatewayManager.normalise([g])[0], Number(settings?.server?.port), GatewayManager.normalise(list));
+        if(problem && g.enabled){
+            return reject({ message: problem });
+        }
+        const err = saveGateways(list);
+        if(err) return reject({ message: err });
+        resolve({ message: 200, data: { id: g.id, problem } });
+    });
+});
+
+server.addRoute("POST", "gatewayDelete","global", (client: WebsocketClient, query:string[], postData: any) => {
+    return new Promise((resolve, reject) => {
+        const list = gatewayCopy().filter((x:any) => x.id !== postData?.id);
+        const err = saveGateways(list);
+        err ? reject({ message: err }) : resolve({ message: 200, data: {} });
+    });
+});
+
+// A device: name, gateway and the ordered senders with their labels. A
+// device moved to another gateway keeps its id (its mirrors get new ones
+// there, as they belong to that gateway's Node).
+server.addRoute("POST", "gatewayDeviceSave","global", (client: WebsocketClient, query:string[], postData: any) => {
+    return new Promise((resolve, reject) => {
+        const list = gatewayCopy();
+        const target = list.find((x:any) => x.id === postData?.gatewayId);
+        if(!target) return reject({ message: "Gateway not found." });
+        const id = (typeof postData?.id === "string" && postData.id) ? postData.id : require("crypto").randomUUID();
+        const senders = Array.isArray(postData?.senders) ? postData.senders.map((x:any) => ({ origin: String(x?.origin || ""), label: String(x?.label || "") })) : [];
+        const device = { id, name: String(postData?.name || "").trim() || "Device", senders };
+        // In its place when it stays on the same gateway, else at the end of the new one.
+        const at = (target.devices || []).findIndex((d:any) => d.id === id);
+        for(const g of list) if(g !== target) g.devices = (g.devices || []).filter((d:any) => d.id !== id);
+        if(at >= 0) target.devices[at] = device; else target.devices.push(device);
+        const err = saveGateways(list);
+        err ? reject({ message: err }) : resolve({ message: 200, data: { id } });
+    });
+});
+
+server.addRoute("POST", "gatewayDeviceDelete","global", (client: WebsocketClient, query:string[], postData: any) => {
+    return new Promise((resolve, reject) => {
+        const list = gatewayCopy();
+        for(const g of list) g.devices = (g.devices || []).filter((d:any) => d.id !== postData?.id);
+        const err = saveGateways(list);
+        err ? reject({ message: err }) : resolve({ message: 200, data: {} });
     });
 });
 
