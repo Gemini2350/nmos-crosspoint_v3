@@ -1533,7 +1533,9 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
                         index,
                         dstIp:   tp?.destination_ip   ? ("" + tp.destination_ip)   : "",
                         dstPort: (tp?.destination_port !== undefined && tp?.destination_port !== null) ? tp.destination_port : "",
-                        srcIp:   tp?.source_ip        ? ("" + tp.source_ip)        : ""
+                        srcIp:   tp?.source_ip        ? ("" + tp.source_ip)        : "",
+                        // rtp_enabled false: the leg sends nothing
+                        ...(tp?.rtp_enabled === false ? { off: true } : {})
                     });
                 });
             }
@@ -2009,7 +2011,8 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
                     if(s.active){
                         let dLabel = (dev as CrosspointDevice).displayLabel || dev.alias || dev.name || "";
                         for(let l of legs){
-                            if(!l.dstIp) continue;
+                            // A leg switched off sends to no group.
+                            if(!l.dstIp || l.off) continue;
                             if(!activeLegIps[l.index]) activeLegIps[l.index] = {};
                             if(!activeLegIps[l.index][l.dstIp]) activeLegIps[l.index][l.dstIp] = [];
                             activeLegIps[l.index][l.dstIp].push({ id: s.id, label: dLabel + " / " + (s.alias || s.name), nmosId });
@@ -2334,6 +2337,8 @@ export interface CrosspointFlowLeg {
     dstIp:string,
     dstPort:string|number,
     srcIp:string,
+    // rtp_enabled false in the sender's IS-05 /active: the leg sends nothing.
+    off?:boolean,
     // Duplicate-multicast detection (enrichCrosspointState): set when
     // another ACTIVE sender transmits to the same group on the same leg.
     // dupText names the other owner(s) for the DUP badge tooltip.

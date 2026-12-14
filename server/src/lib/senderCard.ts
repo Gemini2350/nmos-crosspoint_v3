@@ -30,6 +30,7 @@ export interface SenderCardLeg {
     dstIp: string;
     dstPort: string | number;
     srcIp: string;
+    off?: boolean;                              // rtp_enabled false: sends nothing
     dup?: boolean;
     dupText?: string;
 }
@@ -70,8 +71,10 @@ function rateText(bitrate: FlowBitrate): string {
 }
 
 function legText(l: SenderCardLeg): string {
-    if (!l.dstIp) return "not set";
-    return l.dstIp + (l.dstPort !== "" && l.dstPort !== null && l.dstPort !== undefined ? ":" + l.dstPort : "") + (l.srcIp ? " ← " + l.srcIp : "");
+    if (!l.dstIp) return l.off ? "off" : "not set";
+    const at = l.dstIp + (l.dstPort !== "" && l.dstPort !== null && l.dstPort !== undefined ? ":" + l.dstPort : "");
+    // Switched off, the group is only where it would send: no source.
+    return l.off ? "off · " + at : at + (l.srcIp ? " ← " + l.srcIp : "");
 }
 
 function isMulticast(ip: string): boolean {
@@ -95,7 +98,8 @@ function mediaRow(rows: SenderCardRow[], format: string, codec: string, bitrate:
 }
 
 /** Where the stream is: MXL flow and domain, the IS-07 endpoint, or the
- *  RTP destination per leg (and duplicates of it). */
+ *  RTP destination per leg (and duplicates of it); a leg switched off
+ *  (rtp_enabled false) shows dimmed as "off" with the group it would use. */
 function addressRows(rows: SenderCardRow[], i: { transport: string, legs: SenderCardLeg[], mxl?: { domainId: string, flowId: string } | null, is07?: { tag: string, host: string } | null }) {
     if (i.transport === "mxl") {
         rows.push({ k: "MXL flow", v: i.mxl?.flowId || "—", tone: "mono" });
@@ -106,7 +110,7 @@ function addressRows(rows: SenderCardRow[], i: { transport: string, legs: Sender
         const one = i.legs.length === 1;
         for (const l of i.legs) {
             const k = one ? (l.dstIp && !isMulticast(l.dstIp) ? "Unicast" : "Multicast") : "Leg " + (l.index + 1);
-            rows.push({ k, v: legText(l), tone: "mono" });
+            rows.push({ k, v: legText(l), tone: l.off ? "dim" : "mono" });
         }
         for (const l of i.legs) {
             if (l.dup) rows.push({ k: "Duplicate", v: l.dstIp + " also sent by " + (l.dupText || "another active sender"), tone: "warn" });

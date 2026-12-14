@@ -1496,6 +1496,17 @@ $cp-border: 1px solid transparent;
         // the frame, in the colour(s) of what runs between the two devices.
         // A filled point is always one real connection.
         .cp-connect-device {
+            // A third smaller than a filled point (0.52 instead of 0.76), so
+            // the folded summary reads as less than one real connection. The
+            // BCP-008 dot shrinks less, to 7px: scaled with the point it would
+            // be too small to tell its colour, kept at 8.4px it covers the frame.
+            div span {
+                transform: scale(0.52);
+                &::after {
+                    transform: scale(calc(7 / (11 * 0.52)));
+                    transform-origin: 100% 0;
+                }
+            }
             span {
                 &.active::before {
                     padding: 4px;

@@ -62,6 +62,20 @@ test("2022-7 legs, a duplicate group, an unreadable SDP, unicast", () => {
     assert.equal(row(senderCard(base({ legs: [{ index: 0, dstIp: "10.1.2.3", dstPort: 5004, srcIp: "" }] })), "Unicast").v, "10.1.2.3:5004");
 });
 
+test("a leg switched off (rtp_enabled false) shows dimmed as off", () => {
+    const c = senderCard(base({
+        legs: [
+            { index: 0, dstIp: "239.50.0.17", dstPort: 5004, srcIp: "10.9.9.9" },
+            { index: 1, dstIp: "239.60.0.17", dstPort: 5004, srcIp: "10.9.8.9", off: true },
+        ],
+    }));
+    assert.deepEqual(row(c, "Leg 1"), { k: "Leg 1", v: "239.50.0.17:5004 ← 10.9.9.9", tone: "mono" });
+    assert.deepEqual(row(c, "Leg 2"), { k: "Leg 2", v: "off · 239.60.0.17:5004", tone: "dim" });
+    assert.deepEqual(row(senderCard(base({ legs: [{ index: 0, dstIp: "239.1.1.1", dstPort: 5004, srcIp: "", off: true }] })), "Multicast"),
+        { k: "Multicast", v: "off · 239.1.1.1:5004", tone: "dim" });
+    assert.equal(row(senderCard(base({ legs: [{ index: 0, dstIp: "", dstPort: "", srcIp: "", off: true }] })), "Multicast").v, "off");
+});
+
 test("MXL and IS-07 senders show their endpoint instead of addresses; no SDP warning", () => {
     const m = senderCard(base({ transport: "mxl", legs: [], manifestOk: true, mxl: { domainId: "dom", flowId: "f1" } }));
     assert.equal(row(m, "MXL flow").v, "f1");
