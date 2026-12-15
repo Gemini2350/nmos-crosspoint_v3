@@ -30,7 +30,6 @@ import { SyncObject } from "./lib/SyncServer/syncObject";
 import { parseSettings } from "./lib/parseSettings";
 import { MulticastLeaseManager } from "./lib/multicastLeaseManager";
 import { normalisePoolDefs, validatePools, poolName } from "./lib/multicastPools";
-import { DdnsService } from "./lib/ddnsService";
 import { AudioMonitorService } from "./lib/audioMonitor";
 import { senderActivationAllowed } from "./lib/senderActivation";
 import { Bcp008Monitor } from "./lib/bcp008Monitor";
@@ -210,8 +209,6 @@ setInterval(() => {
 const crosspoint = new CrosspointAbstraction(settings);
 const nmosConnector = new NmosRegistryConnector(settings);
 const multicastLeaseManager = new MulticastLeaseManager(settings);
-const ddnsService = new DdnsService();
-try { ddnsService.setSettings(settings.ddns); } catch (e) {}
 
 // Audio monitor: IGMP-joins a sender's multicast on demand, transcodes the
 // PCM to Opus and streams it to the browser via WebRTC. Feature-gated by
@@ -292,18 +289,6 @@ if (_originalReconnect && NmosRegistryConnector.instance) {
         }, 2000);
     };
 }
-
-// Inventory of currently-pushed DNS entries, exposed to the Setup page.
-function getDnsPushedSnapshot() {
-    return {
-        entries: ddnsService.getPushedEntries(),
-        updatedAt: new Date().toISOString()
-    };
-}
-const dnsPushedSync: SyncObject = new SyncObject("dnsPushed", getDnsPushedSnapshot());
-ddnsService.setOnChange(() => {
-    try { dnsPushedSync.setState(getDnsPushedSnapshot()); } catch (e) {}
-});
 
 // Build a fast { senderUuid → bitrate } map from the enriched crosspoint
 // state. Crosspoint flow ids are namespaced as "nmos_<uuid>"; lease keys are
@@ -518,22 +503,6 @@ function getSetupConfigState() {
         ? MulticastLeaseManager.instance.getStats()
         : { pool:{used:0,total:0}, audio:{used:0,total:0}, video:{used:0,total:0} });
 
-    // DDNS settings (RFC 2136) — the TSIG secret is never sent back to the
-    // client. `keySecretSet` lets the UI show a placeholder so the user
-    // knows a secret is configured without leaking the actual value.
-    let ddnsCfg:any = (settings.ddns && typeof settings.ddns === "object") ? settings.ddns : {};
-    let ddns = {
-        enabled:      !!ddnsCfg.enabled,
-        server:       (typeof ddnsCfg.server === "string") ? ddnsCfg.server : "",
-        port:         (typeof ddnsCfg.port === "number") ? ddnsCfg.port : 53,
-        zone:         (typeof ddnsCfg.zone === "string") ? ddnsCfg.zone : "",
-        ttl:          (typeof ddnsCfg.ttl === "number") ? ddnsCfg.ttl : 300,
-        keyName:      (typeof ddnsCfg.keyName === "string") ? ddnsCfg.keyName : "",
-        keySecret:    "",
-        keySecretSet: !!(typeof ddnsCfg.keySecret === "string" && ddnsCfg.keySecret.length > 0),
-        keyAlgorithm: (typeof ddnsCfg.keyAlgorithm === "string" && ddnsCfg.keyAlgorithm) ? ddnsCfg.keyAlgorithm : "hmac-sha256",
-    };
-
     // Auth snapshot — just the configured username(s) so the UI can show
     // "current login" in the change-credentials form. The password is NEVER
     // sent out; the client only knows whether one is set.
@@ -611,7 +580,6 @@ function getSetupConfigState() {
         autoActivateInactiveSender,
         allowSenderActivation,
         multicastStats,
-        ddns,
         auth: { users: authUsers },
         restartRequired: false,
         // Build version (from server/package.json). UI renders it in the
@@ -626,7 +594,7 @@ nmosNodeRegistration.onStatus = () => {
     try{ setupConfigSync.setState(getSetupConfigState()); }catch(e){}
 };
 // Signed-in users only: it shows registry, vendor profiles, virtual sender
-// SDPs and DDNS details, nothing for a browser that has not logged in.
+// SDPs, nothing for a browser that has not logged in.
 server.addSyncObject("setupConfig","global",setupConfigSync);
 server.addSyncObject("gateways","global",gatewaysSync);
 
@@ -649,89 +617,7 @@ try{
 }catch(e){}
 
 
-/**
- * Walk every NMOS node and pair it with the display name we want to push
- * to DNS. If any crosspoint device that belongs to this node has been
- * given a user alias, that alias wins; otherwise we use the node label.
- *
- * Returns an array of `{nodeId, displayName, ip}` ready for
- * DdnsService.scheduleNodePush / syncAll.
- */
-function collectDnsPushNodes(): { nodeId:string, displayName:string, ip:string }[] {
-    let out: { nodeId:string, displayName:string, ip:string }[] = [];
-    try{
-        let nc = NmosRegistryConnector.instance;
-        if(!nc) return out;
-        // The NmosRegistryConnector keeps the authoritative state in a private
-        // field; the SyncObject's `state` is just a publishable copy of the
-        // same object. Cast through `any` to read it without changing the
-        // class's public surface.
-        let nmos:any = (nc as any).nmosState;
-        if(!nmos || !nmos.nodes) return out;
-
-        // Build a map nodeId → preferred alias (first crosspoint device whose
-        // alias was customised by the user). Handles both nmos_<deviceId>
-        // direct devices and nmosgrp_<hash> grouphint groups.
-        let aliasByNode: { [nodeId:string]: string } = {};
-        try{
-            // crosspointState is updated on every worker tick.
-            let xpDevices = (crosspoint.crosspointState && Array.isArray(crosspoint.crosspointState.devices))
-                          ? crosspoint.crosspointState.devices : [];
-            if(Array.isArray(xpDevices)){
-                for(let xd of xpDevices){
-                    if(!xd || typeof xd.id !== "string") continue;
-                    let alias = (typeof xd.alias === "string") ? xd.alias : "";
-                    let name  = (typeof xd.name  === "string") ? xd.name  : "";
-                    if(!alias || alias === name) continue;  // not user-customised
-
-                    let xdNodeId = "";
-                    if(xd.id.startsWith("nmos_")){
-                        let devId = xd.id.slice(5);
-                        let dev:any = nmos.devices?.[devId];
-                        if(dev && dev.node_id) xdNodeId = dev.node_id;
-                    }else if(xd.id.startsWith("nmosgrp_")){
-                        for(let type of Object.keys(xd.senders || {})){
-                            for(let s of (xd.senders[type] || [])){
-                                if(!s || typeof s.id !== "string") continue;
-                                if(!s.id.startsWith("nmos_")) continue;
-                                let sender:any = nmos.senders?.[s.id.slice(5)];
-                                if(sender && sender.device_id){
-                                    let dev:any = nmos.devices?.[sender.device_id];
-                                    if(dev && dev.node_id){ xdNodeId = dev.node_id; }
-                                    break;
-                                }
-                            }
-                            if(xdNodeId) break;
-                        }
-                    }
-
-                    if(xdNodeId && !aliasByNode[xdNodeId]){
-                        aliasByNode[xdNodeId] = alias;
-                    }
-                }
-            }
-        }catch(e){}
-
-        for(let nodeId in nmos.nodes){
-            let n:any = nmos.nodes[nodeId];
-            if(!n) continue;
-            let ip = "";
-            try{
-                if(typeof n.href === "string" && n.href){
-                    ip = new URL(n.href).hostname;
-                }
-            }catch(e){}
-            if(!ip) continue;
-            let displayName = aliasByNode[nodeId] || n.label || "";
-            if(!displayName) continue;
-            out.push({ nodeId, displayName, ip });
-        }
-    }catch(e){}
-    return out;
-}
-
 server.addSyncObject("multicastLeases","global",multicastLeasesSync);
-server.addSyncObject("dnsPushed","global",dnsPushedSync);
 
 // Release a single multicast lease from the Setup page inventory. The
 // allocated pair goes back into the pool; the next call to ensureLease
@@ -843,33 +729,6 @@ server.addRoute("POST", "setupConfig","global", (client: WebsocketClient, query:
                 }
                 if(typeof postData.allowSenderActivation === "boolean"){
                     next.allowSenderActivation = postData.allowSenderActivation;
-                }
-                if(postData.ddns && typeof postData.ddns === "object"){
-                    let d = postData.ddns;
-                    if(typeof d.enabled === "boolean"){ next.ddns.enabled = d.enabled; }
-                    if(typeof d.server === "string"){ next.ddns.server = d.server.trim(); }
-                    if(d.port !== undefined){
-                        let p = parseInt(""+d.port);
-                        if(!isNaN(p) && p > 0 && p < 65536){ next.ddns.port = p; }
-                    }
-                    if(typeof d.zone === "string"){ next.ddns.zone = d.zone.trim().replace(/\.+$/, ""); }
-                    if(d.ttl !== undefined){
-                        let t = parseInt(""+d.ttl);
-                        if(!isNaN(t) && t > 0){ next.ddns.ttl = t; }
-                    }
-                    if(typeof d.keyName === "string"){ next.ddns.keyName = d.keyName.trim().replace(/\.+$/, ""); }
-                    // Empty/undefined keySecret means "keep the existing one"
-                    // — we never send the real value out, so the UI couldn't
-                    // round-trip it on save. Any non-empty string replaces it.
-                    if(typeof d.keySecret === "string" && d.keySecret.length > 0){
-                        next.ddns.keySecret = d.keySecret.trim();
-                        next.ddns.keySecretSet = true;
-                    }
-                    // "none" = unsigned RFC 2136 updates (server authorises
-                    // by source IP instead of a TSIG key).
-                    if(typeof d.keyAlgorithm === "string" && ["hmac-sha256","hmac-sha512","hmac-sha1","hmac-md5","none"].includes(d.keyAlgorithm)){
-                        next.ddns.keyAlgorithm = d.keyAlgorithm;
-                    }
                 }
                 if(Array.isArray(postData.vendorProfiles)){
                     next.vendorProfiles = postData.vendorProfiles
@@ -1145,25 +1004,6 @@ server.addRoute("POST", "setupConfig","global", (client: WebsocketClient, query:
                 }
             }catch(e){}
 
-            // ----- DDNS settings (RFC 2136) -----
-            // Preserve the existing TSIG secret if the form sent us an empty one.
-            let prevKeySecret = (settings.ddns && typeof settings.ddns.keySecret === "string") ? settings.ddns.keySecret : "";
-            let newKeySecret = next.ddns.keySecret || prevKeySecret;
-            settings.ddns = {
-                enabled:      !!next.ddns.enabled,
-                server:       next.ddns.server,
-                port:         next.ddns.port,
-                zone:         next.ddns.zone,
-                ttl:          next.ddns.ttl,
-                keyName:      next.ddns.keyName,
-                keySecret:    newKeySecret,
-                keyAlgorithm: next.ddns.keyAlgorithm,
-            };
-            try{
-                if(DdnsService.instance){
-                    DdnsService.instance.setSettings(settings.ddns);
-                }
-            }catch(e){}
             // Adopt-vs-Renew sweep. Fires in two cases:
             //   1) Auto-Allocation just got switched ON.
             //   2) Auto-Allocation is on and the operator picked a new
@@ -1195,18 +1035,6 @@ server.addRoute("POST", "setupConfig","global", (client: WebsocketClient, query:
                 }catch(e){}
             }
 
-            // If DDNS was just enabled (or any field changed while enabled),
-            // push every currently known NMOS node so the user doesn't have
-            // to wait for a node-update event to see records appear.
-            try{
-                if(settings.ddns.enabled && DdnsService.instance){
-                    let nodes = collectDnsPushNodes();
-                    if(nodes.length > 0){
-                        DdnsService.instance.syncAll(nodes).catch(()=>{});
-                    }
-                }
-            }catch(e){}
-
             // Persist to settings.json
             try{
                 fs.writeFileSync("./config/settings.json", JSON.stringify(settings, null, 4));
@@ -1222,16 +1050,6 @@ server.addRoute("POST", "setupConfig","global", (client: WebsocketClient, query:
                 if(MulticastLeaseManager.instance){
                     next.multicastStats = MulticastLeaseManager.instance.getStats();
                 }
-            }catch(e){}
-
-            // Scrub the TSIG secret from the response — the version of
-            // `next` we built above carries the cleartext secret the user
-            // just typed, which must never make it back over the wire. The
-            // canonical "what the UI is allowed to see" shape comes from
-            // getSetupConfigState() (keySecret is always "" there).
-            try{
-                let safeDdns = getSetupConfigState().ddns;
-                next.ddns = safeDdns;
             }catch(e){}
 
             // A registry change is hot-applied: tear down every active query
@@ -1509,7 +1327,7 @@ server.addRoute("POST", "gatewayDeviceSave","global", (client: WebsocketClient, 
     return new Promise((resolve, reject) => {
         const list = gatewayCopy();
         const target = list.find((x:any) => x.id === postData?.gatewayId);
-        if(!target) return reject({ message: "Gateway not found." });
+        if(!target) return reject({ message: "NMOS gateway not found." });
         const id = (typeof postData?.id === "string" && postData.id) ? postData.id : require("crypto").randomUUID();
         const senders = Array.isArray(postData?.senders) ? postData.senders.map((x:any) => ({ origin: String(x?.origin || ""), label: String(x?.label || "") })) : [];
         const device = { id, name: String(postData?.name || "").trim() || "Device", senders };

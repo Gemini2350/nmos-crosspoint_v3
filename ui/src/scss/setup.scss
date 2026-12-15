@@ -322,7 +322,7 @@
         gap: 2px;
 
         // min-width 0 above lets these really be this narrow; otherwise the
-        // input's own width pushed e.g. DDNS TTL into a row of its own.
+        // input's own width pushed e.g. a port into a row of its own.
         &.setup-field-narrow { flex: 0 0 110px; }
         &.setup-field-select { flex: 0 0 165px; }
 
@@ -600,7 +600,7 @@
 
 
     // Lease Inventory
-    // Belongs to its setting (Multicast DHCP, DDNS): no line of its own.
+    // Belongs to its setting (Multicast DHCP): no line of its own.
     .lease-inventory {
         margin-top: 8px;
 

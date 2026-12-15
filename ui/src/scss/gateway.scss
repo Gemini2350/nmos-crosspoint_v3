@@ -61,7 +61,7 @@ $gw-err: #e21e1e;
     .gw-danger { color: $gw-err; }
 }
 
-// ----- Setup > Gateways -----
+// ----- Setup > NMOS Gateways -----
 .gw-cards { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 10px; }
 .gw-card {
     border: 1px solid theme('colors.base-300');

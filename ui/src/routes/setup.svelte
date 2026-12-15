@@ -36,17 +36,6 @@
     // A virtual sender as edited, on the device named by `deviceKey`.
     interface VirtualSenderForm { id: string; name: string; sdp: string; deviceKey: string; error: string; }
     interface LeaseStat { used: number; total: number }
-    interface Ddns {
-      enabled: boolean;
-      server: string;
-      port: number;
-      zone: string;
-      ttl: number;
-      keyName: string;
-      keySecret: string;      // server NEVER returns the real value
-      keySecretSet: boolean;  // server flag: a secret is configured
-      keyAlgorithm: string;
-    }
     interface VirtualNodeCfg {
       enabled: boolean;
       deviceId?: string;
@@ -77,7 +66,6 @@
       bcp008: { enabled: boolean };
       // pool = the single-range counter; per-cat fields kept for back-compat
       multicastStats: { pool?: LeaseStat, pools?: PoolStat[], audio?: LeaseStat, video?: LeaseStat };
-      ddns: Ddns;
       auth: { users: string[] };
       restartRequired: boolean;
       version?: string;
@@ -97,7 +85,6 @@
       eventMonitor: { enabled: false },
       bcp008: { enabled: true },
       multicastStats: { pool:{used:0,total:0} },
-      ddns: { enabled:false, server:"", port:53, zone:"", ttl:300, keyName:"", keySecret:"", keySecretSet:false, keyAlgorithm:"hmac-sha256" },
       auth: { users: [] },
       restartRequired: false
     };
@@ -177,17 +164,6 @@
     let credError:string   = "";
     let credSuccess:string = "";
 
-    // DDNS (RFC 2136) form state
-    let formDdnsEnabled:boolean     = false;
-    let formDdnsServer:string       = "";
-    let formDdnsPort:string         = "53";
-    let formDdnsZone:string         = "";
-    let formDdnsTtl:string          = "300";
-    let formDdnsKeyName:string      = "";
-    let formDdnsKeySecret:string    = "";
-    let formDdnsKeySecretSet:boolean = false;
-    let formDdnsKeyAlgorithm:string = "hmac-sha256";
-
     // Live preview of detected devices for the vendor table. The actual
     // list (label / match / url per node) is now built server-side and shipped
     // as crosspointState.detectedDevices. The UI just renders what arrives.
@@ -201,7 +177,6 @@
     let sync:Subject<any>;
     let syncLeases:Subject<any>;
     let syncCrosspoint:Subject<any>;
-    let syncDnsPushed:Subject<any>;
     // Gateways (5.11): their settings and how they do, from the server.
     let syncGateways:Subject<any>;
     let gateways:Gateway[] = [];
@@ -298,7 +273,7 @@
     // open is remembered per browser (a convenience, nothing on the server);
     // on a first visit they are all folded.
     const FOLD_KEY = "nmos_crosspoint_setup_open";
-    const FOLD_IDS = ["registry", "gmid", "bcp008", "events", "audio", "multicast", "virtual", "gateways", "weblinks", "ddns", "sso", "login"];
+    const FOLD_IDS = ["registry", "gmid", "bcp008", "events", "audio", "multicast", "virtual", "gateways", "weblinks", "sso", "login"];
     function readFolds():{[id:string]:boolean}{
       try{
         const v = JSON.parse(localStorage.getItem(FOLD_KEY) || "{}");
@@ -353,8 +328,7 @@
       if(!c) return "";
       return "IS-04 " + c.version + (c.downgrade ? " + " + c.downgrade : " only");
     }
-    // Live inventory of DNS entries currently published to pfSense
-    let dnsPushedSnapshot:any = { entries: [], updatedAt: "" };
+
 
     // Live lease inventory snapshot: { leases:{[id]:Lease}, stats:..., updatedAt:string }
     // The server enriches each lease with `liveStatus` ("active" / "inactive" /
@@ -400,17 +374,6 @@
               formCredCurrentUser = obj.auth.users[0];
               if(!formCredNewUser){ formCredNewUser = obj.auth.users[0]; }
             }
-            if(obj.ddns){
-              formDdnsEnabled      = !!obj.ddns.enabled;
-              formDdnsServer       = obj.ddns.server || "";
-              formDdnsPort         = ""+(obj.ddns.port || 53);
-              formDdnsZone         = obj.ddns.zone || "";
-              formDdnsTtl          = ""+(obj.ddns.ttl || 300);
-              formDdnsKeyName      = obj.ddns.keyName || "";
-              formDdnsKeySecret    = "";   // never round-trip the secret
-              formDdnsKeySecretSet = !!obj.ddns.keySecretSet;
-              formDdnsKeyAlgorithm = obj.ddns.keyAlgorithm || "hmac-sha256";
-            }
           }
         }
       });
@@ -432,12 +395,6 @@
       syncGateways = ServerConnector.sync("gateways");
       syncGateways.subscribe((obj:any)=>{
         if(obj && Array.isArray(obj.gateways)){ gateways = obj.gateways; }
-      });
-      // Inventory of currently-pushed DNS entries (updated by the
-      // DnsPushService whenever a push, update or remove succeeds).
-      syncDnsPushed = ServerConnector.sync("dnsPushed");
-      syncDnsPushed.subscribe((obj:any)=>{
-        if(obj){ dnsPushedSnapshot = obj; }
       });
       // Live registry connection state: which registries the server knows
       // (static / unicast DNS-SD / mDNS) and how many of the six query-API
@@ -472,8 +429,6 @@
       try{ServerConnector.unsync("multicastLeases");}catch(e){}
       try{syncCrosspoint && syncCrosspoint.unsubscribe();}catch(e){}
       try{ServerConnector.unsync("crosspoint");}catch(e){}
-      try{syncDnsPushed && syncDnsPushed.unsubscribe();}catch(e){}
-      try{ServerConnector.unsync("dnsPushed");}catch(e){}
       try{syncGateways && syncGateways.unsubscribe();}catch(e){}
       try{ServerConnector.unsync("gateways");}catch(e){}
       try{syncConnState && syncConnState.unsubscribe();}catch(e){}
@@ -514,17 +469,6 @@
       formMulticastRange       = serverState.multicastRange || "";
       formMulticastPools       = poolRowsFrom(serverState.multicastPools);
       formMulticastDefaultPoolName = serverState.multicastDefaultPoolName || "";
-      if(serverState.ddns){
-        formDdnsEnabled      = !!serverState.ddns.enabled;
-        formDdnsServer       = serverState.ddns.server || "";
-        formDdnsPort         = ""+(serverState.ddns.port || 53);
-        formDdnsZone         = serverState.ddns.zone || "";
-        formDdnsTtl          = ""+(serverState.ddns.ttl || 300);
-        formDdnsKeyName      = serverState.ddns.keyName || "";
-        formDdnsKeySecret    = "";
-        formDdnsKeySecretSet = !!serverState.ddns.keySecretSet;
-        formDdnsKeyAlgorithm = serverState.ddns.keyAlgorithm || "hmac-sha256";
-      }
       if(ssoLoaded){ ssoForm = ssoFromView(ssoLoaded); }
       ssoDirty = false;
       ssoTest = { busy:false, ok:false, text:"" };
@@ -581,27 +525,6 @@
         if(!cidrRe.test(p.range)){ fail("multicast", "Multicast DHCP: the pool up to " + p.maxMbps + " Mbit/s needs a CIDR range, e.g. 239.40.0.0/16"); return; }
       }
 
-      // DDNS validation
-      let ddnsPort = parseInt(formDdnsPort);
-      if(isNaN(ddnsPort) || ddnsPort <= 0 || ddnsPort > 65535){
-        fail("ddns", "DDNS: Port must be between 1 and 65535.");
-        return;
-      }
-      let ddnsTtl = parseInt(formDdnsTtl);
-      if(isNaN(ddnsTtl) || ddnsTtl <= 0){
-        fail("ddns", "DDNS: TTL must be a positive number of seconds.");
-        return;
-      }
-      if(formDdnsEnabled){
-        if(!formDdnsServer.trim()){ fail("ddns", "DDNS: DNS server address is required when enabled."); return; }
-        if(!formDdnsZone.trim()){ fail("ddns", "DDNS: Zone is required when enabled."); return; }
-        // Unsigned mode ("none") needs no TSIG key at all.
-        if(formDdnsKeyAlgorithm !== "none"){
-          if(!formDdnsKeyName.trim()){ fail("ddns", "DDNS: TSIG key name is required when enabled."); return; }
-          if(!formDdnsKeySecretSet && !formDdnsKeySecret){ fail("ddns", "DDNS: TSIG key secret is required when enabled."); return; }
-        }
-      }
-
       let payload:any = {
         registry: staticIp ? { ip: staticIp, port: port } : { ip: "" },
         acceptableGmid: formGmid.trim(),
@@ -624,18 +547,7 @@
         audioMonitor: { enabled: formAudioMonitorEnabled },
         eventMonitor: { enabled: formEventMonitorEnabled },
         bcp008: { enabled: formBcp008Enabled },
-        registryDiscovery: { unicastDnssd: formDnssdEnabled, domain: formDnssdDomain.trim(), peerToPeer: formPeerToPeer },
-        ddns: {
-          enabled:      formDdnsEnabled,
-          server:       formDdnsServer.trim(),
-          port:         ddnsPort,
-          zone:         formDdnsZone.trim(),
-          ttl:          ddnsTtl,
-          keyName:      formDdnsKeyName.trim(),
-          // Empty string means "keep the existing secret" on the server.
-          keySecret:    formDdnsKeySecret,
-          keyAlgorithm: formDdnsKeyAlgorithm
-        }
+        registryDiscovery: { unicastDnssd: formDnssdEnabled, domain: formDnssdDomain.trim(), peerToPeer: formPeerToPeer }
       };
 
       // Open the Adopt-vs-Renew modal in two situations:
@@ -1863,10 +1775,10 @@
     <section class="setup-section" class:setup-folded={!openSections.gateways}>
       <div class="setup-section-head setup-head-fold" use:foldHead={"gateways"}>
         <button type="button" class="setup-fold" aria-expanded={!!openSections.gateways}
-                aria-label="Show or hide Gateways"><Icon src={ChevronRight} /></button>
-        <h3>Gateways</h3>
-        <HelpTip label="About gateways">
-          <p>A gateway publishes senders of this registry as devices in <strong>another</strong> registry: one
+                aria-label="Show or hide NMOS Gateways"><Icon src={ChevronRight} /></button>
+        <h3>NMOS Gateways</h3>
+        <HelpTip label="About NMOS gateways">
+          <p>An NMOS gateway publishes senders of this registry as devices in <strong>another</strong> registry: one
           NMOS Node per gateway, registered at the Registration API you enter (by hand: DNS-SD would find our own
           registry). Build a device on the Details page: <em>Select</em>, tick the senders, <em>New device from
           selection</em>.</p>
@@ -1900,7 +1812,7 @@
               <span class="gw-name">{g.name}</span>
               <span class="gw-meta">registry {g.registry.host || "—"}:{g.registry.port || "—"} · Node on port {g.port || "—"}</span>
               <span class="gw-gap"></span>
-              <input type="checkbox" class="toggle toggle-sm" checked={g.enabled} aria-label={"Gateway " + g.name + " on"}
+              <input type="checkbox" class="toggle toggle-sm" checked={g.enabled} aria-label={"NMOS gateway " + g.name + " on"}
                      on:change={(e)=>toggleGateway(g, e.currentTarget.checked)} />
               <button class="btn btn-ghost btn-sm" on:click={()=>gatewayDialog.open(g)}>Edit</button>
             </div>
@@ -1924,7 +1836,7 @@
       </div>
       <div class="vendor-actions-row">
         <button class="btn btn-sm" on:click={()=>gatewayDialog.open(null, nextGatewayPort())}>
-          <Icon src={Plus} /> Gateway
+          <Icon src={Plus} /> NMOS Gateway
         </button>
       </div>
     </section>
@@ -2045,127 +1957,6 @@
             {/if}
           </tbody>
         </table>
-      </details>
-    </section>
-
-
-    <section class="setup-section" class:setup-folded={!openSections.ddns}>
-      <div class="setup-section-head setup-head-fold" use:foldHead={"ddns"}>
-        <button type="button" class="setup-fold" aria-expanded={!!openSections.ddns}
-                aria-label="Show or hide Push Names to DNS (DDNS)"><Icon src={ChevronRight} /></button>
-        <h3>Push Names to DNS (DDNS)</h3>
-        <HelpTip label="About DDNS">
-          <p>Publishes each NMOS node as an <strong>A record</strong> via standard
-          <strong>RFC&nbsp;2136 Dynamic Updates</strong>. Works with BIND9,
-          Knot&nbsp;DNS, PowerDNS, Windows DNS Server and any other server that
-          accepts <code>nsupdate</code>-style updates.</p>
-          <p>Authentication is either a <strong>TSIG key</strong> (the zone allows updates
-          signed with the key below, e.g. BIND:
-          <code>update-policy &#123; grant &lt;keyname&gt; zonesub A; &#125;;</code>)
-          or algorithm <strong>none&nbsp;(unsigned)</strong>: plain unauthenticated
-          updates for zones that authorise by source IP (e.g. BIND:
-          <code>allow-update &#123; &lt;server-ip&gt;; &#125;;</code>). Unsigned is fine on an
-          isolated management network; prefer TSIG whenever the DNS server supports it.</p>
-          <p>The hostname is the node label (or the device alias if you set one on the
-          Crosspoint / Details page); the IP comes from the node's <code>href</code>.
-          NMOS Crosspoint keeps a local inventory of the records it created, so it
-          only ever updates or deletes its own. Deleting a device with the Forget
-          button also removes its DNS record.</p>
-        </HelpTip>
-        <input type="checkbox" class="toggle setup-head-toggle" aria-label="Enable DDNS"
-               bind:checked={formDdnsEnabled} on:change={(e)=>{ markDirty(); openIfOn("ddns", e); }} />
-      </div>
-
-      <div class="setup-form">
-        <label class="setup-field">
-          <span class="setup-label">DNS Server IP / Host</span>
-          <input type="text" class="input input-bordered" placeholder="10.0.0.1"
-                 bind:value={formDdnsServer} on:input={markDirty} />
-        </label>
-        <label class="setup-field setup-field-narrow">
-          <span class="setup-label">Port</span>
-          <input type="number" class="input input-bordered" min="1" max="65535"
-                 bind:value={formDdnsPort} on:input={markDirty} />
-        </label>
-        <label class="setup-field setup-field-narrow">
-          <span class="setup-label">TTL (s)</span>
-          <input type="number" class="input input-bordered" min="1"
-                 bind:value={formDdnsTtl} on:input={markDirty} />
-        </label>
-      </div>
-
-      <div class="setup-form">
-        <label class="setup-field">
-          <span class="setup-label">Zone</span>
-          <input type="text" class="input input-bordered" placeholder="media.example.net"
-                 bind:value={formDdnsZone} on:input={markDirty} />
-        </label>
-      </div>
-
-      <div class="setup-form">
-        <label class="setup-field setup-field-select">
-          <span class="setup-label">Authentication</span>
-          <select class="select select-bordered" bind:value={formDdnsKeyAlgorithm} on:change={markDirty}>
-            <option value="hmac-sha256">hmac-sha256</option>
-            <option value="hmac-sha512">hmac-sha512</option>
-            <option value="hmac-sha1">hmac-sha1</option>
-            <option value="hmac-md5">hmac-md5</option>
-            <option value="none">none (unsigned)</option>
-          </select>
-        </label>
-        <label class="setup-field">
-          <span class="setup-label">TSIG Key Name</span>
-          <input type="text" class="input input-bordered" placeholder="nmos-crosspoint"
-                 disabled={formDdnsKeyAlgorithm === "none"}
-                 bind:value={formDdnsKeyName} on:input={markDirty} />
-        </label>
-      </div>
-
-      <div class="setup-form">
-        <label class="setup-field">
-          <span class="setup-label">TSIG Key Secret (base64)</span>
-          <input type="password" class="input input-bordered"
-                 placeholder={formDdnsKeyAlgorithm === "none" ? "not needed for unsigned updates" : (formDdnsKeySecretSet ? "•••••••• (stored. Leave blank to keep)" : "Paste the base64 TSIG secret")}
-                 autocomplete="new-password"
-                 disabled={formDdnsKeyAlgorithm === "none"}
-                 bind:value={formDdnsKeySecret} on:input={markDirty} />
-        </label>
-      </div>
-
-
-      <!-- Pushed Records Inventory. Mirrors the Multicast Lease inventory.
-           Lists every A record the server has successfully published via
-           RFC 2136. Updated live as new pushes / updates / removes happen. -->
-      <details class="lease-inventory">
-        <summary>Pushed DNS Records ({(dnsPushedSnapshot.entries || []).length})</summary>
-
-        <div class="lease-table-wrap">
-          <table class="lease-table">
-            <thead>
-              <tr>
-                <th>Hostname</th>
-                <th>IP</th>
-                <th>Node ID</th>
-                <th>Pushed at</th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each (dnsPushedSnapshot.entries || []) as e (e.nodeId)}
-                <tr>
-                  <td class="vendor-mono">{e.host}.{e.domain}</td>
-                  <td class="vendor-mono">{e.ip}</td>
-                  <td><span class="vendor-mono" title={e.nodeId}>{shortId(e.nodeId)}</span></td>
-                  <td><span class="lease-date">{fmtDate(e.ts)}</span></td>
-                </tr>
-              {/each}
-              {#if (dnsPushedSnapshot.entries || []).length === 0}
-                <tr><td colspan="4" class="vendor-empty">
-                  No DNS records pushed yet. Enable DDNS above and save.
-                </td></tr>
-              {/if}
-            </tbody>
-          </table>
-        </div>
       </details>
     </section>
 

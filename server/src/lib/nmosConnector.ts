@@ -32,7 +32,6 @@ import { MxlEndpoint, SR_CTRL_TYPES, TRANSPORT_MXL, selectControlHrefs, transpor
 import { MulticastLeaseManager, RENEW_ADDRESS } from "./multicastLeaseManager";
 import { sameStream } from "./senderAlias";
 import { LeaseRetryGate } from "./leaseRetry";
-import { DdnsService } from "./ddnsService";
 import { receiverActiveRead, transportFamily, mxlReceiverReads } from "./transport";
 import { MxlSenderSeen, MxlRetry, mxlSenderStep, mxlPendingFollow, mxlRepatchTargets, mxlRepatchKey, mxlRepatchEligible, mxlSettleClaim, mxlNamedSender, receiverActiveChanged, ReadOrder } from "./mxlFollow";
 
@@ -1010,9 +1009,6 @@ export class NmosRegistryConnector {
         if(removed.length > 0){
             SyncLog.log("info", "NMOS", "Re-sync with " + registryUrl + ": dropped " + removed.length + " " + type +
                 " the registry no longer has.", { ids: removed.slice(0, 20) });
-            if(type === "nodes"){
-                removed.forEach((id)=>{ try{ DdnsService.instance?.removeNode(id).catch(()=>{}); }catch(e){} });
-            }
             if(type === "receivers"){
                 removed.forEach((id)=>{ delete this.nmosState.receiverActiveData[id]; this.receiverLegs.delete(id); this.mxlRepatched.delete(id); this.mxlRetry.delete(id); });
             }
@@ -1117,25 +1113,6 @@ export class NmosRegistryConnector {
                                     this.readChannelMap(g.path);
                                 }
 
-                                // DNS Push: whenever a node's label or href
-                                // changes, schedule a push. Debounced inside
-                                // the service so a burst of updates produces
-                                // a single API batch.
-                                if(type === "nodes"){
-                                    try{
-                                        let ip = "";
-                                        try{
-                                            if(typeof postData.href === "string" && postData.href){
-                                                ip = new URL(postData.href).hostname;
-                                            }
-                                        }catch(e){}
-                                        let displayName = this.resolveDnsDisplayName(g.path, postData.label || "");
-                                        if(DdnsService.instance && ip && displayName){
-                                            DdnsService.instance.scheduleNodePush(g.path, displayName, ip);
-                                        }
-                                    }catch(e){}
-                                }
-
                             }
 
                         }
@@ -1150,15 +1127,6 @@ export class NmosRegistryConnector {
                             if(this.nmosState[type][g.path]){
                                 delete this.nmosState[type][g.path];
                                 if(type === "devices"){ delete this.nmosState.channelmapping[g.path]; }
-                                // DNS Push: a node that's gone from the
-                                // registry should not keep a stale DNS entry.
-                                if(type === "nodes"){
-                                    try{
-                                        if(DdnsService.instance){
-                                            DdnsService.instance.removeNode(g.path).catch(()=>{});
-                                        }
-                                    }catch(e){}
-                                }
                                 changes = true;
                             }
                         } catch (e) {}
@@ -1842,57 +1810,6 @@ export class NmosRegistryConnector {
         CrosspointAbstraction.instance.reconnectOnChangesFromNmos(senderId);
     }
 
-    /**
-     * Pick the hostname we want to publish to DNS for this node. If the user
-     * has set a custom alias on any crosspoint device that belongs to this
-     * node, that alias wins. Otherwise the node label is used.
-     *
-     * Handles both flavours of crosspoint device id:
-     *   nmos_<deviceId>    → direct device lookup
-     *   nmosgrp_<hash>     → look at one of the group's senders to find the
-     *                        backing NMOS device.
-     */
-    resolveDnsDisplayName(nodeId:string, fallback:string): string {
-        try{
-            let xp = CrosspointAbstraction.instance;
-            if(!xp || !xp.crosspointState || !Array.isArray(xp.crosspointState.devices)){
-                return fallback || "";
-            }
-            for(let xd of xp.crosspointState.devices){
-                if(!xd || typeof xd.id !== "string") continue;
-                let alias = (typeof xd.alias === "string") ? xd.alias : "";
-                let name  = (typeof xd.name  === "string") ? xd.name  : "";
-                if(!alias || alias === name) continue;  // not user-customised
-
-                let xdNodeId = "";
-                if(xd.id.startsWith("nmos_")){
-                    let devId = xd.id.slice(5);
-                    let dev:any = this.nmosState.devices[devId];
-                    if(dev) xdNodeId = dev.node_id || "";
-                }else if(xd.id.startsWith("nmosgrp_")){
-                    // All senders in a grouphint group belong to one device.
-                    for(let type of Object.keys(xd.senders || {})){
-                        for(let s of (xd.senders[type] || [])){
-                            if(!s || typeof s.id !== "string") continue;
-                            if(!s.id.startsWith("nmos_")) continue;
-                            let sender:any = this.nmosState.senders[s.id.slice(5)];
-                            if(sender && sender.device_id){
-                                let dev:any = this.nmosState.devices[sender.device_id];
-                                if(dev) xdNodeId = dev.node_id || "";
-                                break;
-                            }
-                        }
-                        if(xdNodeId) break;
-                    }
-                }
-
-                if(xdNodeId === nodeId){
-                    return alias;
-                }
-            }
-        }catch(e){}
-        return fallback || "";
-    }
 
     /**
      * "Renew from Pool" — force every active sender onto a fresh address.

@@ -7,7 +7,6 @@ import { sortDevices, sortDeviceFlows, viewRanks, placeDevices, numberBlock } fr
 import { NmosRegistryConnector, LegsOn } from "./nmosConnector";
 import { MulticastLeaseManager, RENEW_ADDRESS } from "./multicastLeaseManager";
 import { Followed, followKey, alreadyFollowed } from "./senderFollow";
-import { DdnsService } from "./ddnsService";
 import { Bcp008Monitor } from "./bcp008Monitor";
 import { Is07Monitor } from "./is07Monitor";
 import { flowCapAttrs, capSignature, acceptedSignatures, capsSummary } from "./receiverCaps";
@@ -315,22 +314,6 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
                         if(senderIds.length > 0 && MulticastLeaseManager.instance){
                             MulticastLeaseManager.instance.releaseLeases(senderIds);
                         }
-
-                        // DNS Push: also drop the DNS entry for the node that
-                        // backs this device. Only valid for nmos_<deviceId>
-                        // groups (grouphint-derived devices don't map 1:1 to a
-                        // single node).
-                        try{
-                            if(DdnsService.instance && typeof dev.id === "string" && dev.id.startsWith("nmos_")){
-                                let nmosDevId = dev.id.slice(5);
-                                let nmosDev:any = this.nmosState?.devices?.[nmosDevId];
-                                if(nmosDev && nmosDev.node_id){
-                                    DdnsService.instance.removeNode(nmosDev.node_id).catch(()=>{});
-                                }
-                            }
-                        }catch(e:any){
-                            SyncLog.log("warn", "DNS Push", "Could not remove DNS entry on delete: " + e.message);
-                        }
                     }
                 }
 
@@ -430,22 +413,6 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
             // Worker round-trip → enrichment re-applies labels with the new
             // alias and the sync object broadcasts the change to every UI.
             this.update();
-            // DDNS: re-publish the node under its new display name.
-            try{
-                if(DdnsService.instance){
-                    let node:any = this.nmosState?.nodes?.[nodeId];
-                    let ip = "";
-                    try{
-                        if(node && typeof node.href === "string" && node.href){
-                            ip = new URL(node.href).hostname;
-                        }
-                    }catch(e){}
-                    let displayName = val || node?.label || "";
-                    if(ip && displayName){
-                        DdnsService.instance.scheduleNodePush(nodeId, displayName, ip);
-                    }
-                }
-            }catch(e){}
             resolve({});
         });
     }
@@ -607,106 +574,8 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
                 }catch(e){}
             }
 
-            // DNS Push: re-push the affected node so its host_override on the
-            // pfSense DNS forwarder picks up the new alias straight away,
-            // without waiting for the next NMOS node update. Empty alias
-            // falls back to the node label.
-            try{
-                if(DdnsService.instance){
-                    let targets = this.resolveDnsNodesForCrosspointId(id);
-                    for(let t of targets){
-                        let displayName = (alias && alias.trim()) ? alias.trim() : (t.nodeLabel || "");
-                        if(t.nodeIp && displayName){
-                            DdnsService.instance.scheduleNodePush(t.nodeId, displayName, t.nodeIp);
-                        }
-                    }
-                }
-            }catch(e){}
-
             resolve({});
         });
-    }
-
-    /**
-     * Map a crosspoint id (device, sender or receiver) to the NMOS node(s)
-     * it belongs to, so the DNS Push hook can re-publish the right entries
-     * on an alias change.
-     *
-     *   nmos_<deviceId>      → exactly one node
-     *   nmosgrp_<hash>       → the node of any sender belonging to the group
-     *   nmos_<senderId>      → the node behind the sender's device
-     *   nmos_<receiverId>    → the node behind the receiver's device
-     *
-     * Returns an empty list when nothing can be resolved (e.g. shadow
-     * devices, unknown ids, NMOS state not yet hydrated).
-     */
-    private resolveDnsNodesForCrosspointId(id:string): { nodeId:string, nodeIp:string, nodeLabel:string }[] {
-        let out:{ nodeId:string, nodeIp:string, nodeLabel:string }[] = [];
-        try{
-            if(!this.nmosState) return out;
-
-            // Helper: turn a deviceId into a {nodeId, nodeIp, nodeLabel} triple.
-            const fromDevice = (devId:string) => {
-                try{
-                    let dev:any = this.nmosState.devices?.[devId];
-                    let nodeId = dev?.node_id;
-                    if(!nodeId) return null;
-                    let node:any = this.nmosState.nodes?.[nodeId];
-                    let ip = "";
-                    try{
-                        if(node && typeof node.href === "string" && node.href){
-                            ip = new URL(node.href).hostname;
-                        }
-                    }catch(e){}
-                    return { nodeId, nodeIp: ip, nodeLabel: node?.label || "" };
-                }catch(e){ return null; }
-            };
-            const pushUnique = (t:{nodeId:string, nodeIp:string, nodeLabel:string} | null) => {
-                if(!t || !t.nodeId) return;
-                if(out.find(x => x.nodeId === t.nodeId)) return;
-                out.push(t);
-            };
-
-            if(typeof id !== "string") return out;
-
-            // Crosspoint device id
-            if(id.startsWith("nmos_")){
-                let raw = id.slice(5);
-                // Could be a device id directly...
-                if(this.nmosState.devices?.[raw]){
-                    pushUnique(fromDevice(raw));
-                }
-                // ...or a sender / receiver id whose device we look up.
-                else if(this.nmosState.senders?.[raw]){
-                    pushUnique(fromDevice(this.nmosState.senders[raw].device_id));
-                }
-                else if(this.nmosState.receivers?.[raw]){
-                    pushUnique(fromDevice(this.nmosState.receivers[raw].device_id));
-                }
-                return out;
-            }
-
-            // Grouphint group — look at one of its senders to find the device.
-            if(id.startsWith("nmosgrp_")){
-                let xpDev = this.crosspointState.devices.find((d:any) => d.id === id);
-                if(!xpDev) return out;
-                for(let type of Object.keys(xpDev.senders || {})){
-                    for(let s of (xpDev.senders[type] || [])){
-                        if(!s || typeof s.id !== "string") continue;
-                        if(!s.id.startsWith("nmos_")) continue;
-                        let senderId = s.id.slice(5);
-                        let sender:any = this.nmosState.senders?.[senderId];
-                        if(sender?.device_id){
-                            pushUnique(fromDevice(sender.device_id));
-                            // All senders in a grouphint group share one
-                            // device → one node, so we're done.
-                            return out;
-                        }
-                    }
-                }
-            }
-        }catch(e){}
-        return out;
     }
 
     /** A flow or device of the matrix, or a whole node ("node_<nodeId>"). */

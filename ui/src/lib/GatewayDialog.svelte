@@ -1,5 +1,5 @@
 <script lang="ts">
-    // The window of one gateway (Setup > Gateways > Edit / + Gateway): where
+    // The window of one gateway (Setup > NMOS Gateways > Edit / + NMOS Gateway): where
     // its Node registers, the port it is served on, and the address it
     // announces. Saved at once; the devices are edited in their own window.
     import { tick } from "svelte";
@@ -52,7 +52,7 @@
 
     async function remove(){
         const what = devices > 0 ? " Its Node and " + devices + (devices === 1 ? " device" : " devices") + " disappear from that registry." : "";
-        if(!window.confirm("Delete the gateway \"" + name + "\"?" + what)) return;
+        if(!window.confirm("Delete the NMOS gateway \"" + name + "\"?" + what)) return;
         busy = true;
         try{
             await deleteGateway(id);
@@ -68,7 +68,7 @@
 <dialog bind:this={dialog} class="modal gw-dialog" on:click={(e)=>{ if(e.target === dialog){ dialog.close(); } }}>
   <div class="modal-box gw-box">
     <form method="dialog"><button class="btn btn-sm btn-circle btn-ghost gw-close" aria-label="Close">✕</button></form>
-    <h3 class="gw-title">{id ? "Gateway" : "New gateway"}</h3>
+    <h3 class="gw-title">{id ? "NMOS Gateway" : "New NMOS Gateway"}</h3>
     <div class="gw-sub">Registers one Node with its devices at another registry.</div>
 
     <div class="gw-fields">
@@ -78,7 +78,7 @@
       </label>
       <label class="gw-field gw-field-toggle">
         <span>On</span>
-        <input bind:checked={enabled} type="checkbox" class="toggle" aria-label="Gateway on" />
+        <input bind:checked={enabled} type="checkbox" class="toggle" aria-label="NMOS gateway on" />
       </label>
       <label class="gw-field">
         <span>Registry IP / host</span>

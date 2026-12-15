@@ -337,54 +337,10 @@ export function parseSettings(settings:any){
     settings.virtualSenders = assignSenderDevices(settings.virtualSenders, settings.virtualDevices);
 
 
-    // ----- DDNS (RFC 2136 Dynamic Updates) -----
-    // When enabled, NMOS node labels (or user aliases) are pushed as A
-    // records into any DNS server that accepts standard RFC 2136 UPDATE
-    // messages with TSIG-key auth (BIND9, Knot, PowerDNS, Windows DNS, …).
-    //
-    // Schema: { enabled, server, port, zone, ttl, keyName, keySecret,
-    //           keyAlgorithm }. keySecret is the base64 TSIG shared secret.
-    // "none" = unsigned RFC 2136 updates — for servers that authorise by
-    // source IP (BIND allow-update { <ip>; };) instead of a TSIG key.
-    const DDNS_ALGORITHMS = ["hmac-sha256", "hmac-sha512", "hmac-sha1", "hmac-md5", "none"];
-    let defaultDdns:any = {
-        enabled: false,
-        server: "",
-        port: 53,
-        zone: "",
-        ttl: 300,
-        keyName: "",
-        keySecret: "",
-        keyAlgorithm: "hmac-sha256",
-    };
-    if(!settings.ddns || typeof settings.ddns !== "object"){
-        settings.ddns = { ...defaultDdns };
-        // One-time migration from the removed pfSense/pfRest "dnsPush"
-        // integration: carry over the server address and the domain (as the
-        // zone) so the operator doesn't have to retype them — but leave the
-        // feature DISABLED, because the pfRest API key is useless for TSIG
-        // and pushing with wrong credentials would just spam error logs.
-        if(settings.dnsPush && typeof settings.dnsPush === "object"){
-            if(typeof settings.dnsPush.serverIp === "string"){ settings.ddns.server = settings.dnsPush.serverIp.trim(); }
-            if(typeof settings.dnsPush.domain === "string" && settings.dnsPush.domain){ settings.ddns.zone = settings.dnsPush.domain.trim(); }
-        }
-    }else{
-        settings.ddns = {
-            enabled:      !!settings.ddns.enabled,
-            server:       (typeof settings.ddns.server === "string") ? settings.ddns.server.trim() : "",
-            port:         (typeof settings.ddns.port === "number" && settings.ddns.port > 0 && settings.ddns.port < 65536) ? settings.ddns.port : 53,
-            zone:         (typeof settings.ddns.zone === "string") ? settings.ddns.zone.trim().replace(/\.+$/, "") : "",
-            ttl:          (typeof settings.ddns.ttl === "number" && settings.ddns.ttl > 0) ? settings.ddns.ttl : 300,
-            keyName:      (typeof settings.ddns.keyName === "string") ? settings.ddns.keyName.trim().replace(/\.+$/, "") : "",
-            keySecret:    (typeof settings.ddns.keySecret === "string") ? settings.ddns.keySecret.trim() : "",
-            keyAlgorithm: DDNS_ALGORITHMS.includes(settings.ddns.keyAlgorithm) ? settings.ddns.keyAlgorithm : "hmac-sha256",
-        };
-    }
-    // Drop the obsolete pfSense config so it doesn't linger in settings.json.
-    if(settings.hasOwnProperty("dnsPush")){
-        delete settings.dnsPush;
-    }
-
+    // Removed features: drop their settings (and the keys in them), so they
+    // don't linger in settings.json. ddns since 5.12, dnsPush long before.
+    delete settings.ddns;
+    delete settings.dnsPush;
 
     // Gateways: senders mirrored as devices into other registries (5.11).
     settings.gateways = normaliseGateways(settings.gateways, mkUuid);

@@ -2,7 +2,7 @@
     // The window of one gateway device: its name over there, its gateway, and
     // its senders -- the name each has over there, its original here, and how
     // its mirror is doing. Opened from the Details selection (new device, or
-    // senders added to one) and from Setup > Gateways. Saved at once.
+    // senders added to one) and from Setup > NMOS Gateways. Saved at once.
     import { tick } from "svelte";
     import { Icon, ChevronUp, ChevronDown, XMark } from "svelte-hero-icons";
     import { saveGatewayDevice, deleteGatewayDevice, gatewayLine, MIRROR_STATE, mirrorTone } from "./gateway";
@@ -55,7 +55,7 @@
 
     async function save(){
         error = "";
-        if(!gatewayId){ error = "Add a gateway on the Setup page first."; return; }
+        if(!gatewayId){ error = "Add an NMOS gateway on the Setup page first."; return; }
         if(!name.trim()){ error = "Give the device a name."; return; }
         busy = true;
         try{
@@ -86,7 +86,7 @@
     <form method="dialog"><button class="btn btn-sm btn-circle btn-ghost gw-close" aria-label="Close">✕</button></form>
     <h3 class="gw-title">{id ? (name || "Device") : "New device"}</h3>
     <div class="gw-sub">
-      {#if gw}{"Device on gateway " + gw.name + " · " + rows.length + (rows.length === 1 ? " sender" : " senders") + (line ? " · " + line.text : "")}{:else}No gateway yet: add one on the Setup page, under Gateways.{/if}
+      {#if gw}{"Device on NMOS gateway " + gw.name + " · " + rows.length + (rows.length === 1 ? " sender" : " senders") + (line ? " · " + line.text : "")}{:else}No NMOS gateway yet: add one on the Setup page, under NMOS Gateways.{/if}
     </div>
 
     <div class="gw-fields">
@@ -95,7 +95,7 @@
         <input bind:this={nameInput} bind:value={name} type="text" class="input input-bordered input-sm" placeholder="e.g. Stage" />
       </label>
       <label class="gw-field">
-        <span>Gateway</span>
+        <span>NMOS Gateway</span>
         <select bind:value={gatewayId} class="select select-bordered select-sm" disabled={gateways.length === 0}>
           {#each gateways as g (g.id)}<option value={g.id}>{g.name} → {g.registry.host}:{g.registry.port}</option>{/each}
         </select>

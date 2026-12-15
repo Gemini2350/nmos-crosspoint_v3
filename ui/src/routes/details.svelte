@@ -1192,7 +1192,7 @@
       </li>
       <li>
         <button class="det-select" class:active={selecting} on:click={toggleSelecting}
-                use:OverlayMenuService.tooltip data-tooltip={selecting ? "Stop selecting" : "Select senders for a gateway device (another registry)"}>
+                use:OverlayMenuService.tooltip data-tooltip={selecting ? "Stop selecting" : "Select senders for an NMOS gateway device (another registry)"}>
           <Icon src={CheckCircle}></Icon>
           <span>Select</span>
         </button>
@@ -1760,7 +1760,7 @@
               {/each}
               {#if g.devices.length === 0}<div class="gw-pick-none">No devices yet</div>{/if}
             {/each}
-            {#if gateways.length === 0}<div class="gw-pick-none">No gateway yet: add one on the Setup page.</div>{/if}
+            {#if gateways.length === 0}<div class="gw-pick-none">No NMOS gateway yet: add one on the Setup page.</div>{/if}
           </div>
         {/if}
       </span>
