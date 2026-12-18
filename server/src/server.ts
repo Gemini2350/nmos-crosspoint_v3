@@ -1451,6 +1451,24 @@ server.addRoute("POST", "disableReceiver","global", (client: WebsocketClient, qu
 });
 
 
+// The link offset of a receiver (IS-05 ext_link_offset_delay), for its window.
+server.addRoute("GET", "linkOffset","global", (client: WebsocketClient, query:string[]) => {
+    return new Promise((resolve, reject) => {
+        crosspoint
+            .getLinkOffset("" + (query[0] || ""))
+            .then((data) => resolve({message:200, data:data}))
+            .catch((e:any) => reject({ message: e?.message || "The link offset could not be read." }));
+    });
+});
+server.addRoute("POST", "linkOffset","global", (client: WebsocketClient, query:string[], postData: any) => {
+    return new Promise((resolve, reject) => {
+        crosspoint
+            .setLinkOffset(postData?.id, postData?.value)
+            .then((data) => resolve({message:200, data:data}))
+            .catch((e:any) => reject({ message: e?.message || "The link offset was not set." }));
+    });
+});
+
 server.addRoute("POST", "setMulticast","global", (client: WebsocketClient, query:string[], postData: any) => {
     return new Promise((resolve, reject) => {
         crosspoint

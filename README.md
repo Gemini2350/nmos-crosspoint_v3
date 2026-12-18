@@ -9,7 +9,7 @@ A web-based NMOS controller for ST 2110, AES67 and MXL networks: see every devic
 - **Crosspoint matrix:** connect any sender to any receiver via IS-05, with autotake or stage and TAKE. The colour shows what flows (video, audio, ANC), a dot the BCP-008 health. Sort by drag & drop.
 - **Sender and receiver windows:** one click shows BCP-008 status, stream, SDP and the IS-08 channel map. Senders can be switched on and off there.
 - **Details page:** every node, device, sender and receiver, live from the registry, with formats, bitrates, ST 2022-7 legs, SDP and a status dot for online and PTP. One search field for everything.
-- **More NMOS:** IS-12 health and device data (BCP-008), IS-08 channel mapping, IS-07 events and tally, IS-13 descriptions and tags.
+- **More NMOS:** IS-12 health and device data (BCP-008), IS-08 channel mapping, IS-07 events and tally, IS-13 descriptions and tags, and the link offset of receivers (`ext_link_offset_delay`).
 - **Multicast DHCP:** multicast addresses from your own pools, optionally split by bandwidth. Duplicates are flagged.
 - **Registry discovery:** via unicast DNS-SD or mDNS, or a static address. Without a registry, peer-to-peer: the Nodes announced via mDNS are read directly.
 - **Audio monitor:** listen to any audio sender in the browser, optionally via a probe in the media network.

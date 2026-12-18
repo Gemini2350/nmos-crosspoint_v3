@@ -169,6 +169,16 @@ const md5 = data => crypto.createHash('md5').update(data).digest("hex")
         });
     }
 
+    /** The link offset of a receiver (linkOffset.ts): read, and set in µs or "auto". */
+    getLinkOffset(id:string){
+        if(typeof id !== "string" || !id.startsWith("nmos_")) return Promise.reject({ message: "Unknown receiver." });
+        return NmosRegistryConnector.instance.getLinkOffset(id.slice(5));
+    }
+    setLinkOffset(id:string, value:any){
+        if(typeof id !== "string" || !id.startsWith("nmos_")) return Promise.reject({ message: "Unknown receiver." });
+        return NmosRegistryConnector.instance.setLinkOffset(id.slice(5), value);
+    }
+
     setMulticast(id:string, data:any){
         return new Promise((resolve, reject) => {
             if(id.startsWith("nmos_")){

@@ -2063,6 +2063,12 @@ html[data-theme="light"] .crosspoint {
     b { font-weight: 500; color: theme('colors.base-content / 85%'); }
     button { text-decoration: underline; text-underline-offset: 2px; &:hover { color: theme('colors.base-content'); } }
 }
+// Link offset of a receiver: the same row, its field only as wide as a delay.
+.sd-offset {
+    .sd-name-row input { flex: 0 0 110px; font-variant-numeric: tabular-nums; }
+    .sd-unit { font-size: 13px; color: theme('colors.base-content / 60%'); margin-right: 4px; }
+    .sd-name-facts button:disabled { opacity: 0.45; }
+}
 .sd-note { font-size: 12px; opacity: 0.6; margin-top: 10px; }
 .sd-note-top { margin: 0 0 8px; }
 .sd-info-first { margin-top: 0; }

@@ -30,6 +30,7 @@ import * as sdpTransform from 'sdp-transform';
 import { CrosspointAbstraction, CrosspointConnectionSenderInfo } from "./crosspointAbstraction";
 import { MxlEndpoint, SR_CTRL_TYPES, TRANSPORT_MXL, selectControlHrefs, transportKind, joinHref, mxlEndpointFromActive, resolvedMxlEndpoint, buildMxlReceiverPatch, buildDisconnectPatch, buildRtpTransportParams, buildSenderEnablePatch, legCountOf, legsSwitchedOff, ActivationResult, masterEnableRefused, usesMulticastLease, hasRtpDestination, isIs07Kind, is07EndpointFromActive, buildIs07ReceiverPatch } from "./nmosConnectionPatch";
 import { MulticastLeaseManager, RENEW_ADDRESS } from "./multicastLeaseManager";
+import { LinkOffsetInfo, LinkOffsetValue, NO_LINK_OFFSET, linkOffsetInfo, linkOffsetLegs, linkOffsetProblem, buildLinkOffsetPatch, linkOffsetRefused, offsetText } from "./linkOffset";
 import { sameStream } from "./senderAlias";
 import { LeaseRetryGate } from "./leaseRetry";
 import { receiverActiveRead, transportFamily, mxlReceiverReads } from "./transport";
@@ -2512,6 +2513,70 @@ export class NmosRegistryConnector {
             }
         }catch(e:any){
             return { ok:false, message:"Receiver not available in NMOS.", log:"" };
+        }
+    }
+
+
+    /**
+     * The link offset of a receiver (linkOffset.ts), read from the device when
+     * its window is open. /constraints first: most receivers do not have it
+     * and are asked nothing else.
+     */
+    async getLinkOffset(receiverId:string):Promise<LinkOffsetInfo>{
+        return (await this.readLinkOffset(receiverId)).info;
+    }
+    private async readLinkOffset(receiverId:string):Promise<{ info:LinkOffsetInfo, legs:boolean[] }>{
+        const receiver = this.nmosState.receivers[receiverId];
+        const device = receiver ? this.nmosState.devices[receiver.device_id] : null;
+        if(!device || transportFamily(receiver.transport) !== "rtp"){ return { info: { ...NO_LINK_OFFSET }, legs: [] }; }
+        const constraints = await this.readReceiverConstraints(device, receiver, receiverId);
+        const legs = linkOffsetLegs(constraints);
+        if(!legs.includes(true)){ return { info: { ...NO_LINK_OFFSET }, legs }; }
+        const read = async (what:string)=>(await this.viaDevice("IS-05", receiver.device_id, this.is05Hrefs(device),
+            (href)=>axios.get(joinHref(href, "single/receivers/" + receiverId + "/" + what), deviceRequest(10000)))).data;
+        const [staged, active] = await Promise.all([read("staged"), read("active")]);
+        return { info: linkOffsetInfo(constraints, staged, active), legs };
+    }
+
+    /** Set it, in µs or "auto". A receiver that is on is activated again. */
+    async setLinkOffset(receiverId:string, value:LinkOffsetValue):Promise<{ ok:boolean, message:string, log:number|string, info:LinkOffsetInfo|null }>{
+        const receiver = this.nmosState.receivers[receiverId];
+        const device = receiver ? this.nmosState.devices[receiver.device_id] : null;
+        if(!device){ return { ok:false, message:"Receiver not available in NMOS.", log:"", info:null }; }
+        const controlHrefs = this.is05Hrefs(device);
+        let patch:any = null, patchHref = "";
+        try{
+            const { info: before, legs } = await this.readLinkOffset(receiverId);
+            const problem = linkOffsetProblem(value, before);
+            if(problem){ return { ok:false, message:problem, log:"", info:before }; }
+            patch = buildLinkOffsetPatch(value, legs, before.connected);
+            const result:any = await this.viaDevice("IS-05", receiver.device_id, controlHrefs, (href)=>{
+                patchHref = joinHref(href, "single/receivers/" + receiverId + "/staged");
+                return axios.patch(patchHref, patch, deviceRequest(30000));
+            });
+            const not = linkOffsetRefused(value, result?.data, legs);
+            const data = {href:patchHref, data:patch, status:result?.status, response:result?.data};
+            const log = not ? SyncLog.log("error", "nmos", "Receiver " + receiverId + " " + not, data)
+                            : SyncLog.log("success", "nmos", "Link offset " + offsetText(value) + (before.connected ? " set: " : " staged for the next connection: ") + receiverId, data);
+            // What it really runs with now. A device may still be activating
+            // when it answers: not the value yet (with "auto", which it turns
+            // into one of its own, still the old one), read once more.
+            let info = await this.getLinkOffset(receiverId).catch(()=>null);
+            const late = (v:LinkOffsetValue|null, i:number)=>value === "auto" ? v !== "auto" && v === before.running[i] : v !== value;
+            if(!not && info?.connected && info.running.some(late)){
+                await new Promise((res)=>setTimeout(res, 1000));
+                info = await this.getLinkOffset(receiverId).catch(()=>info);
+            }
+            return { ok:!not, message:not ? "Device " + not : "", log, info };
+        }catch(e:any){
+            if(allUnreachable(e)){
+                return { ok:false, message:"Connection API unreachable.", info:null, log:SyncLog.log("error", "nmos", "Receiver " + receiverId + ": Connection API unreachable.", {controlHrefs, tried:e.tried, patch}) };
+            }
+            if(axios.isAxiosError(e)){
+                const why = failedBecause(e.response?.status, e.response?.data, e.code);
+                return { ok:false, message:"Device " + why, info:null, log:SyncLog.log("error", "nmos", "Receiver " + receiverId + " link offset: " + why, {controlHrefs, failedControl:patchHref, patch, status:e.response?.status, error:e.response?.data, message:e.message}) };
+            }
+            return { ok:false, message:e?.message || "Request failed.", log:"", info:null };
         }
     }
 
